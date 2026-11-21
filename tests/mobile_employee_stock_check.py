@@ -9,6 +9,7 @@ page = (ROOT / "www" / "mobile" / "index.html").read_text(encoding="utf-8")
 assert 'def _require_stock_viewer()' in api
 assert 'def lookup_employee_stock(barcode):' in api
 assert 'def _lookup_employee_stock_item(barcode):' in api
+assert '"箱/Caixa": "Caixa"' in api and '"卷": "Rolo"' in api and '"窗帘"' in api
 assert '"uom": row.get("stock_uom") or row.get("uom") or ""' in api
 employee_api = api.split('def lookup_employee_stock(barcode):', 1)[1].split('@frappe.whitelist()', 1)[0]
 assert 'warehouse' not in employee_api.split('"""', 2)[-1]

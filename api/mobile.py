@@ -1205,7 +1205,7 @@ def _employee_stock_items(query):
     if not query:
         return []
     meta = frappe.get_meta("Item")
-    fields = ["name", "item_code", "item_name", "variant_of", "has_variants", "disabled"]
+    fields = ["name", "item_code", "item_name", "variant_of", "has_variants", "disabled", "item_group", "stock_uom", "sales_uom"]
     for field in ("custom_order_code", "custom_label_barcode", "custom_color_code"):
         if meta.has_field(field):
             fields.append(field)
@@ -1234,6 +1234,32 @@ def _employee_stock_items(query):
     return list({row.name: row for row in expanded}.values())
 
 
+def _employee_stock_display_unit(item):
+    stock_uom = item.get("stock_uom") or ""
+    sales_uom = item.get("sales_uom") or ""
+    if not sales_uom:
+        if item.get("item_group") == "窗帘":
+            return "Pc", 1
+        if item.get("item_group") in ("地革", "地板革"):
+            return "Rolo", 1
+        return stock_uom, 1
+    parents = [item.name]
+    if item.get("variant_of"):
+        parents.append(item.variant_of)
+    conversion = next(iter(frappe.get_all(
+        "UOM Conversion Detail",
+        filters={"parent": ["in", parents], "uom": sales_uom},
+        fields=["conversion_factor"],
+        order_by="parent asc",
+        limit_page_length=1,
+    )), None)
+    factor = flt(conversion.conversion_factor) if conversion else 0
+    if factor <= 0:
+        return stock_uom, 1
+    labels = {"条": "Pc", "箱/Caixa": "Caixa", "卷": "Rolo"}
+    return labels.get(sales_uom, sales_uom), factor
+
+
 def _lookup_employee_stock_item(barcode):
     defaults = _employee_stock_defaults()
     if not defaults["company"] or not defaults["warehouse"]:
@@ -1248,7 +1274,9 @@ def _lookup_employee_stock_item(barcode):
     for item in _employee_stock_items(barcode):
         row, row_errors = _resolve_sales_item({"item_code": item.name, "qty": 1, "warehouse": defaults["warehouse"]}, context, strict=False)
         if row:
-            row["stock_uom"] = row.get("stock_uom") or frappe.db.get_value("Item", item.name, "stock_uom") or ""
+            display_uom, conversion_factor = _employee_stock_display_unit(item)
+            row["available_qty"] = flt(row.get("available_qty")) / conversion_factor
+            row["stock_uom"] = display_uom or row.get("stock_uom") or ""
             rows.append(row)
         errors.extend(row_errors)
     return {"state": "ok" if rows else "no_data", "variants": rows, "errors": errors}
