@@ -10,6 +10,7 @@ PICK_LIST_PRINT_FORMAT = "拣货单"
 SALES_INVOICE_CASH_PRINT_FORMAT = "Sales Invoice with Item Image（现金折扣版）"
 WHATSAPP_MODULE = "WhatsApp Inbox"
 WHATSAPP_ROLES = ("WhatsApp Support", "WhatsApp Supervisor")
+STOCK_VIEWER_ROLE = "Solua Stock Viewer"
 
 SOLUA_A4_PRINT_FORMATS = (
     "ORDER CONFIRMACAO(PT）",
@@ -110,6 +111,24 @@ def ensure_whatsapp_module():
     return module
 
 
+def ensure_stock_viewer_role():
+    """Create the deskless role used by the read-only employee stock page."""
+    if not frappe.db.exists("Role", STOCK_VIEWER_ROLE):
+        frappe.get_doc({
+            "doctype": "Role",
+            "role_name": STOCK_VIEWER_ROLE,
+            "desk_access": 0,
+            "is_custom": 1,
+        }).insert(ignore_permissions=True)
+    return STOCK_VIEWER_ROLE
+
+
+def ensure_stock_viewer_item_select_permission():
+    """Allow ERPNext's stock resolver to select Item names without Item read access."""
+    if not frappe.db.exists("Custom DocPerm", {"parent": "Item", "role": STOCK_VIEWER_ROLE, "permlevel": 0}):
+        frappe.permissions.add_permission("Item", STOCK_VIEWER_ROLE, 0, "select")
+
+
 def refresh_wholesale_module_map():
     """Refresh only Frappe's cached app/module map after modules.txt is shipped."""
     frappe.cache().delete_value("app_modules")
@@ -195,6 +214,8 @@ def after_install():
     ensure_home_feature_settings()
     add_member_system_fields()
     ensure_whatsapp_module()
+    ensure_stock_viewer_role()
+    ensure_stock_viewer_item_select_permission()
     sync_whatsapp_doctypes()
     frappe.db.commit()
 
