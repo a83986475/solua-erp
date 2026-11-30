@@ -31,12 +31,17 @@ doc_events = {
             "solua_home.api.wecom.apply_customer_print_preference",
         ],
         "validate": ["solua_home.api.sales.validate_sales_order", "solua_home.cash_discount.validate_sales_document"],
+        "before_save": "solua_home.api.sales.sort_sales_order_items_by_rate",
         "before_submit": [
+            "solua_home.api.sales.sort_sales_order_items_by_rate",
             "solua_home.api.sales.validate_sales_order_stock",
             "solua_home.printing.wholesale.prepare_print_snapshot",
         ],
         "on_submit": "solua_home.api.wecom.enqueue_sales_order_submit_send",
-        "before_update_after_submit": "solua_home.api.sales.validate_sales_order_stock",
+        "before_update_after_submit": [
+            "solua_home.api.sales.sort_sales_order_items_by_rate",
+            "solua_home.api.sales.validate_sales_order_stock",
+        ],
         "on_update_after_submit": "solua_home.api.wecom.enqueue_sales_order_update_send",
     },
     "Payment Entry": {

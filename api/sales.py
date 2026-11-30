@@ -491,6 +491,14 @@ def validate_sales_order(doc, method=None):
         validate_sales_order_stock(doc)
 
 
+def sort_sales_order_items_by_rate(doc, method=None):
+    """Keep every submitted Sales Order's item rows in ascending unit-price order."""
+    items = doc.get("items") or []
+    items.sort(key=lambda row: flt(row.get("rate")))
+    for idx, row in enumerate(items, start=1):
+        row.idx = idx
+
+
 def validate_sales_order_stock(doc, method=None):
     """Block Sales Orders whose remaining quantity exceeds available stock."""
     from solua_home.api.stock import get_sales_order_stock_requirements, validate_stock_requirements
