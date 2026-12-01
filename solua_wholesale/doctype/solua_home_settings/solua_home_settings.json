@@ -13,6 +13,12 @@
       "description": "功能累计打开 3 次后，自动加入常用功能；关闭后只显示下方手动选择的功能。"
     },
     {
+      "fieldname": "auto_send_pick_list_pdf_wechat",
+      "fieldtype": "Check",
+      "label": "改单后自动发送拣货单 PDF 到微信",
+      "default": "1"
+    },
+    {
       "fieldname": "manual_section",
       "fieldtype": "Section Break",
       "label": "手动选择常用功能"

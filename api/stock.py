@@ -339,7 +339,11 @@ def create_pick_list(source_name, target_doc=None):
         existing = get_existing_draft_pick_list(source_name)
         if existing:
             return existing
-    from erpnext.selling.doctype.sales_order.mapper import create_pick_list as native_create_pick_list
+    from erpnext.selling.doctype.sales_order import sales_order
+
+    native_create_pick_list = getattr(sales_order, "create_pick_list", None)
+    if native_create_pick_list is None:
+        from erpnext.selling.doctype.sales_order.mapper import create_pick_list as native_create_pick_list
 
     doc = native_create_pick_list(source_name, target_doc)
     if frappe.get_meta("Pick List").has_field("custom_sales_order"):

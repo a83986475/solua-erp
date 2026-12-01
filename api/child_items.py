@@ -16,7 +16,11 @@ def update_child_qty_rate(parent_doctype, trans_items, parent_doctype_name, chil
 		return native_update_child_qty_rate(parent_doctype, trans_items, parent_doctype_name, child_docname)
 
 	has_notes = any("additional_notes" in row or "pos_additional_notes" in row for row in data)
-	before = frappe.get_doc(parent_doctype, parent_doctype_name)
+	from solua_home.api.auto_pick_list import block_change_with_draft, create_after_order_change
+
+	before = frappe.get_doc(parent_doctype, parent_doctype_name, for_update=True)
+	before.check_permission("write")
+	block_change_with_draft(before)
 	before_names = {row.name for row in before.get(child_docname) or []}
 	previous_request_doc = getattr(frappe.flags, "_solua_stock_previous_doc", None)
 	frappe.flags._solua_stock_previous_doc = before
@@ -39,6 +43,7 @@ def update_child_qty_rate(parent_doctype, trans_items, parent_doctype_name, chil
 		after.reload()
 
 	from solua_home.api.wecom import enqueue_sales_order_update_send
+	create_after_order_change(after, previous=before)
 	enqueue_sales_order_update_send(after, previous=before)
 	return result
 

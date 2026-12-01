@@ -37,9 +37,12 @@ doc_events = {
             "solua_home.printing.wholesale.prepare_print_snapshot",
         ],
         "on_submit": "solua_home.api.wecom.enqueue_sales_order_submit_send",
-        "before_update_after_submit": "solua_home.api.sales.validate_sales_order_stock",
+        "before_update_after_submit": [
+            "solua_home.api.auto_pick_list.block_change_with_draft",
+            "solua_home.api.sales.validate_sales_order_stock",
+        ],
         "on_update_after_submit": [
-            "solua_home.api.pick_list_update.update_draft_pick_lists_after_sales_order",
+            "solua_home.api.auto_pick_list.create_after_order_change",
             "solua_home.api.wecom.enqueue_sales_order_update_send",
         ],
     },
@@ -358,3 +361,4 @@ doctype_list_js = {
 # Route Sales Order delivery actions through active Pick Lists.
 doctype_js["Sales Order"].append("public/js/sales_order_pick_list_flow_v20261105.js")
 doctype_js["Sales Order"].append("public/js/sales_order_async_item_guard_v20261111.js")
+doctype_js["Pick List"].append("public/js/pick_list_auto_wechat.js")
