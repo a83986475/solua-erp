@@ -398,7 +398,7 @@ function soluaPin(value) {
     return pair.every(Number.isFinite) && Math.abs(pair[0]) <= 90 && Math.abs(pair[1]) <= 180 ? pair : null;
 }
 async function soluaLocationPost(method, args) {
-    const response = await fetch(`/api/method/solua_home.api.mobile_locations.${method}`, {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json", "X-Frappe-CSRF-Token": window.frappe?.csrf_token || window.csrf_token || ""}, body: JSON.stringify(args)});
+    const response = await fetch(`/api/method/solua_home.api.mobile_locations.${method}`, {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json", "X-Frappe-CSRF-Token": window.frappe?.csrf_token || window.csrf_token || "{{ csrf_token }}"}, body: JSON.stringify(args)});
     const payload = await response.json();
     if (!response.ok || payload.exc) {
         let message = typeof payload.message === "string" ? payload.message : "位置操作失败，请检查输入";
@@ -593,7 +593,7 @@ function soluaDeliveryMapRoutes(addresses, origin = "", returnToOrigin = false) 
             if (!window.confirm("创建交货单草稿？请在单据中核对本次配送数量后再提交。")) return;
             button.disabled = true;
             try {
-                const response = await fetch("/api/method/solua_home.api.mobile.create_delivery_note", {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json", "X-Frappe-CSRF-Token": window.frappe?.csrf_token || window.csrf_token || ""}, body: JSON.stringify({sales_order: button.dataset.deliveryCreate})});
+                const response = await fetch("/api/method/solua_home.api.mobile.create_delivery_note", {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json", "X-Frappe-CSRF-Token": window.frappe?.csrf_token || window.csrf_token || "{{ csrf_token }}"}, body: JSON.stringify({sales_order: button.dataset.deliveryCreate})});
                 const payload = await response.json();
                 if (!response.ok || payload.exc) throw new Error(typeof payload.message === "string" ? payload.message : "创建失败，请重试");
                 window.soluaMobileFeedback(`${payload.message.state === "existing" ? "已有交货单草稿" : "交货单草稿已创建"}：${payload.message.name}`);
@@ -640,7 +640,7 @@ function soluaDeliveryMapRoutes(addresses, origin = "", returnToOrigin = false) 
         }
         button.disabled = true; $("delivery-opt-status").textContent = "正在计算道路配送顺序…";
         try {
-            const response = await fetch("/api/method/solua_home.api.mobile_delivery.optimize_delivery_route", {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json", "X-Frappe-CSRF-Token": window.frappe?.csrf_token || window.csrf_token || ""}, body: JSON.stringify({origin, addresses: stops.map((stop) => stop.address), return_to_origin: $("delivery-return").value})});
+            const response = await fetch("/api/method/solua_home.api.mobile_delivery.optimize_delivery_route", {method: "POST", credentials: "same-origin", headers: {"Content-Type": "application/json", "X-Frappe-CSRF-Token": window.frappe?.csrf_token || window.csrf_token || "{{ csrf_token }}"}, body: JSON.stringify({origin, addresses: stops.map((stop) => stop.address), return_to_origin: $("delivery-return").value})});
             const payload = await response.json();
             if (!response.ok || payload.exc) throw new Error(typeof payload.message === "string" ? payload.message : "优化失败，原顺序已保留");
             if (version !== routeVersion) throw new Error("计算期间路线已修改，请重新优化");
@@ -686,7 +686,7 @@ function soluaDeliveryMapRoutes(addresses, origin = "", returnToOrigin = false) 
     async function writeCall(method, args = {}) {
         const response = await fetch(`/api/method/${method}`, {
             method: "POST",
-            headers: { "Content-Type": "application/json", Accept: "application/json", "X-Frappe-CSRF-Token": window.frappe?.csrf_token || window.csrf_token || "" },
+            headers: { "Content-Type": "application/json", Accept: "application/json", "X-Frappe-CSRF-Token": window.frappe?.csrf_token || window.csrf_token || "{{ csrf_token }}" },
             credentials: "same-origin",
             body: JSON.stringify(args),
         });
@@ -807,7 +807,7 @@ function soluaDeliveryMapRoutes(addresses, origin = "", returnToOrigin = false) 
     async function writeCall(method, args = {}) {
         const response = await fetch(`/api/method/${method}`, {
             method: "POST",
-            headers: { "Content-Type": "application/json", Accept: "application/json", "X-Frappe-CSRF-Token": window.frappe?.csrf_token || window.csrf_token || "" },
+            headers: { "Content-Type": "application/json", Accept: "application/json", "X-Frappe-CSRF-Token": window.frappe?.csrf_token || window.csrf_token || "{{ csrf_token }}" },
             credentials: "same-origin",
             body: JSON.stringify(args),
         });
@@ -946,7 +946,7 @@ function soluaDeliveryMapRoutes(addresses, origin = "", returnToOrigin = false) 
     async function writeCall(method, args = {}) {
         const response = await fetch(`/api/method/${method}`, {
             method: "POST",
-            headers: { "Content-Type": "application/json", Accept: "application/json", "X-Frappe-CSRF-Token": window.frappe?.csrf_token || window.csrf_token || "" },
+            headers: { "Content-Type": "application/json", Accept: "application/json", "X-Frappe-CSRF-Token": window.frappe?.csrf_token || window.csrf_token || "{{ csrf_token }}" },
             credentials: "same-origin",
             body: JSON.stringify(args),
         });
