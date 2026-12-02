@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="{{ lang | e }}" dir="{{ layout_direction }}">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>{{ title | e }}</title>
+	{{ include_style('print.bundle.css') }}
+	{{ include_script('print.bundle.js') }}
+	{% if print_style %}<style>{{ print_style }}</style>{% endif %}
+</head>
+<body>
+	<div class="action-banner print-hide">
+		<button class="btn btn-sm btn-default" type="button" onclick="window.print()">{{ _("Print") }}</button>
+		<a class="p-2" href="/api/method/solua_home.api.export.download_pdf?{{ pdf_query | e }}">{{ _("Get PDF") }}</a>
+	</div>
+	<div class="print-format-gutter"><div class="print-format">{{ body }}</div></div>
+	<script>
+		document.addEventListener("DOMContentLoaded", () => {
+			const page = document.querySelector(".page-break");
+			if (page) {
+				page.style.display = "flex";
+				page.style.flexDirection = "column";
+			}
+			const footer = document.getElementById("footer-html");
+			if (footer) {
+				footer.classList.add("hidden-pdf");
+				footer.classList.remove("visible-pdf");
+				footer.style.order = 1;
+				footer.style.marginTop = "20px";
+			}
+			document.querySelectorAll("svg[data-barcode-value]").forEach(render_barcode);
+		});
+		window.addEventListener("load", async () => {
+			await document.fonts.ready;
+			for (const row of document.querySelectorAll("tr")) {
+				if (row.clientHeight > 300) row.style.pageBreakInside = "auto";
+			}
+			window.print();
+		}, { once: true });
+	</script>
+</body>
+</html>

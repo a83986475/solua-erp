@@ -366,6 +366,7 @@ process.once("beforeExit", () => {
   const original = JSON.stringify(submitted.doc);
   const rpcCount = requests.length;
   submitted.buttons.find(button=>button.label==="打印").fn();
+  assert.equal(opened.at(-1).pathname, "/api/method/solua_home.api.export.print_preview");
   assert.equal(opened.at(-1).searchParams.has("print_options"), false);
   await submitted.buttons.find(button=>button.label===labels[dt]).fn();
   const printDialog = dialogs.at(-1);
@@ -373,7 +374,7 @@ process.once("beforeExit", () => {
   const values = Object.fromEntries(Object.keys(printDialog.values).map(key=>[key, Number(key==="show_images")]));
   await printDialog.action(values);
   const url = opened.at(-1);
-  assert.equal(url.pathname, "/api/method/solua_home.api.export.download_pdf");
+  assert.equal(url.pathname, "/api/method/solua_home.api.export.print_preview");
   assert.equal(url.searchParams.get("name"), "TEST-1");
   assert.equal(url.searchParams.get("doctype"), dt);
   assert.deepEqual(JSON.parse(url.searchParams.get("print_options")), values);
@@ -385,6 +386,19 @@ process.once("beforeExit", () => {
  }
  for (const dt of ["Sales Order","Sales Invoice","Delivery Note","Pick List"]) await assert_print_switches(dt);
  assert.equal(storage.size,4);
+ const printPage = fs.readFileSync(path.join(appRoot, "printing/print_preview.html"), "utf8");
+ const script = printPage.match(/<script>([\s\S]*?)<\/script>/)[1];
+ let onLoad, printCalls = 0, fontsReady;
+ vm.runInNewContext(script, {
+  document:{addEventListener(){},querySelectorAll:()=>[],fonts:{ready:new Promise(resolve=>{fontsReady=resolve;})}},
+  window:{print(){printCalls++;},addEventListener(event, callback){assert.equal(event,"load");onLoad=callback;}},
+ });
+ const printing = onLoad();
+ assert.equal(printCalls, 0);
+ fontsReady();
+ await printing;
+ assert.equal(printCalls, 1);
+ assert.match(printPage, /onclick="window\.print\(\)"/);
  await flush();
  completed = true;
  console.log("PASS: managed loader, retry, stale responses, explicit selection, reset, item+warehouse, append/replace, integer/zero/blank, double click, submitted guards");

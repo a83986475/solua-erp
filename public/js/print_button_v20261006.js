@@ -1,6 +1,6 @@
 (() => {
 	if (typeof frappe === "undefined" || !frappe.ui?.form?.on) return;
-	const PDF_API = "/api/method/solua_home.api.export.download_pdf";
+	const PRINT_PAGE = "/api/method/solua_home.api.export.print_preview";
 
 	const openPrintPreview = (frm, options, format) => {
 		const params = new URLSearchParams({ doctype: frm.doctype, name: frm.doc.name });
@@ -10,7 +10,7 @@
 				Object.fromEntries(Object.entries(options).map(([field, value]) => [field, value ? 1 : 0]))
 			));
 		}
-		window.open(`${PDF_API}?${params.toString()}`, "_blank");
+		window.open(`${PRINT_PAGE}?${params.toString()}`, "_blank");
 		if (options) window.solua_home_print_preferences?.save(frm.doctype, options);
 	};
 	window.solua_home_open_print_preview = openPrintPreview;

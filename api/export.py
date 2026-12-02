@@ -15,7 +15,7 @@ import re
 import uuid
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
-from urllib.parse import unquote, urlparse
+from urllib.parse import unquote, urlencode, urlparse
 
 import frappe
 from frappe import _
@@ -721,6 +721,42 @@ def _apply_pdf_print_options(doc, options):
         for field in fields:
             if doc.meta.has_field(field):
                 doc.set(field, int(value))
+
+
+@frappe.whitelist(methods=["GET"])
+def print_preview(doctype, name, format=None, print_options=None):
+    """Render a saved document as HTML so the browser can open its print dialog."""
+    from werkzeug.wrappers import Response
+
+    from frappe.www.printview import get_context, validate_print_permission
+    from solua_home.api.a4_designer import _customer_print_format
+
+    _require_doctype(doctype)
+    doc = frappe.get_doc(doctype, name)
+    validate_print_permission(doc)
+    if not format or (format != "Standard" and not frappe.db.exists(
+        "Print Format", {"name": format, "doc_type": doctype, "disabled": 0}
+    )):
+        format = _customer_print_format(doctype, doc.get("customer"))
+    if print_options is not None:
+        _apply_pdf_print_options(doc, print_options)
+
+    original_request = frappe.local.form_dict
+    try:
+        frappe.local.form_dict = frappe._dict(doctype=doctype, name=name, format=format, doc=doc, no_letterhead=0)
+        context = get_context(frappe._dict())
+    finally:
+        frappe.local.form_dict = original_request
+
+    context["pdf_query"] = urlencode({
+        "doctype": doctype,
+        "name": name,
+        "format": context["print_format"],
+        "language": context["lang"],
+        "print_options": print_options if isinstance(print_options, str) else frappe.as_json(print_options or {}),
+    })
+    html = frappe.render_template("solua_home/printing/print_preview.html", context)
+    return Response(html, mimetype="text/html", headers={"Cache-Control": "private, no-store"})
 
 
 @frappe.whitelist(allow_guest=True)
