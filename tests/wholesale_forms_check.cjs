@@ -20,7 +20,7 @@ for (const doctype of ["Sales Order", "Delivery Note", "Pick List", "Stock Entry
   assert.ok(buttonIndex >= 0 && scripts.indexOf(loaderPath) > buttonIndex, doctype + " must include buttons before the tool loader");
 }
 assert.ok(formScripts("Sales Invoice").includes(salesInvoicePrintPath), "Sales Invoice batch-print entrypoint regressed");
-const handlers = {}, requests = [], dialogs = [];
+const handlers = {}, requests = [], dialogs = [], opened = [];
 const storage = new Map();
 const defaultLists = new Map();
 const datalists = new Map();
@@ -37,6 +37,7 @@ const document = {
 class Dialog {
   constructor(options) {
     this.action=options.primary_action;
+    this.label=options.primary_action_label;
     this.values = {}; this.fields_dict = {}; this.$wrapper = input();
     this.$wrapper.find = () => this.$wrapper;
     this.$wrapper.css = () => this.$wrapper;
@@ -97,7 +98,7 @@ const frappe = {
   }},
   show_alert(){},msgprint(){},
 };
-const browser = {open(){},localStorage};
+const browser = {open(url){opened.push(new URL(url, "https://example.invalid"));},localStorage};
 const script_scope = {frappe, __:s=>s, Number, String, Promise, URLSearchParams, window:browser, document, setTimeout(){}};
 function loadScript(file) {
   const source = fs.readFileSync(path.join(appRoot, file), "utf8");
@@ -105,7 +106,10 @@ function loadScript(file) {
   return source;
 }
 loadScript("public/js/document_table_export_v20260930c.js");
+loadScript("public/js/print_button_v20261006.js");
 loadScript(salesInvoicePrintPath);
+loadScript("public/js/sales_invoice_print_button_v20261008.js");
+loadScript("public/js/sales_invoice_default_print_button_v20261009.js");
 loadScript(buttonPath);
 loadScript(loaderPath);
 loadScript(loaderPath);
@@ -117,7 +121,8 @@ const flush = () => new Promise(resolve=>setImmediate(resolve));
 function form(dt,status=0,purpose){
  const frm={doctype:dt,doc:{docstatus:status,company:"Solua Home, Lda",items:[],set_warehouse:"W1",from_warehouse:dt==="Stock Entry"?"W0":undefined,to_warehouse:dt==="Stock Entry"?"W2":undefined,purpose:purpose || (dt==="Stock Entry"?"Material Receipt":undefined)},fields_dict:{custom_store_name:{$input:input()}},buttons:[],dirty(){},
   set_value(key,value){this.doc[key]=value;return Promise.resolve(value);},
-  add_custom_button(label,fn){this.buttons.push({label,fn});},refresh_field(){},
+  add_custom_button(label,fn){this.buttons.push({label,fn});},
+  remove_custom_button(label){this.buttons=this.buttons.filter(button=>button.label!==label);},refresh_field(){},
   add_child(){const row={doctype:"Row",name:String(rows.size+1)};rows.set(row.name,row);this.doc.items.push(row);return row;},
   dashboard:{add_comment(){}},is_new(){return true;}};
  handlers[dt].refresh(frm);return frm;
@@ -347,29 +352,36 @@ process.once("beforeExit", () => {
  for(const invalid of ["","1.5","-1"]){c.values.qty=invalid;await c.action();assert.equal(count.doc.items.length,0);}
  c.values.qty="0";await c.action();assert.equal(count.doc.items.length,1);assert.equal(count.doc.items[0].qty,0);
  async function assert_print_switches(dt) {
-  const submitted=form(dt,1);submitted.is_new=()=>false;
- submitted.fields_dict={custom_print_item_name:{},custom_print_sku:{},custom_print_color_code:{},custom_print_cor:{},custom_print_description:{},custom_print_color_images:{},custom_print_color_qr:{},...(dt !== "Delivery Note" ? {custom_print_merge_order_code:{}} : {}),...(dt === "Delivery Note" ? {custom_print_ordered_before:{},custom_print_current_remaining:{},custom_print_quantity:{},custom_print_rate:{},custom_print_amount:{},custom_print_traceability:{}} : {}),...(dt !== "Sales Invoice" ? {custom_print_additional_notes:{}} : {})};
-  let saved_changes;submitted.set_value=async changes=>{saved_changes=changes;};submitted.is_dirty=()=>true;
-  let save_mode;submitted.save=async mode=>{save_mode=mode;};
-  handlers[dt].refresh(submitted);
-  assert.equal(submitted.buttons.length,1);
-  await submitted.buttons[0].fn();const print_dialog=dialogs.at(-1);print_dialog.hide=()=>{};
- const selected={show_item_name:0,show_sku:1,show_color:0,merge_order_code:1,show_description:0,show_ordered_before:0,show_current_remaining:0,show_quantity:0,show_rate:0,show_amount:0,show_traceability:0,show_images:1,show_qr:0,show_additional_notes:0};
- const values=Object.fromEntries(Object.keys(print_dialog.values).map(key=>[key,selected[key]]));
- const print_action=print_dialog.action(values);
- if(dt !== "Sales Invoice") { await flush(); requests.at(-1).resolve({message:"TEST FORMAT"}); }
- await print_action;await flush();
-  assert.equal(save_mode,"Update");
- const expected={custom_print_item_name:0,custom_print_sku:1,custom_print_color_code:0,custom_print_cor:0,custom_print_description:0,custom_print_color_images:1,custom_print_color_qr:0};
- if(dt === "Pick List") Object.keys(expected).forEach(key=>{if(key !== "custom_print_additional_notes") delete expected[key];});
- if(dt === "Sales Order" || dt === "Sales Invoice") expected.custom_print_merge_order_code=1;
- if(dt !== "Sales Invoice") expected.custom_print_additional_notes=0;
-  if(dt === "Delivery Note") { expected.custom_print_ordered_before=0; expected.custom_print_current_remaining=0; expected.custom_print_quantity=0; expected.custom_print_rate=0; expected.custom_print_amount=0; expected.custom_print_traceability=0; }
-  const stable=value=>JSON.stringify(Object.fromEntries(Object.entries(value).sort()));
-  assert.equal(stable(saved_changes),stable(expected));
-  const reopened=form(dt,1);reopened.is_new=()=>false;reopened.fields_dict=submitted.fields_dict;
-  handlers[dt].refresh(reopened);await reopened.buttons[0].fn();const remembered=dialogs.at(-1);
-  assert.deepEqual(Object.fromEntries(Object.keys(values).map(key=>[key,remembered.values[key]])),values);
+  const labels = {"Sales Order":"客户订单确认单","Delivery Note":"Guia de Remessa","Pick List":"拣货单","Sales Invoice":"打印销售发票"};
+  const setup = () => {
+   const frm = form(dt,1);
+   frm.is_new=()=>false;
+   Object.assign(frm.doc, {name:"TEST-1", per_picked:100, custom_print_sku:1});
+   frm.is_dirty=()=>true;
+   frm.set_value=frm.save=frm.reload_doc=()=>assert.fail("Printing touched the form");
+   handlers[dt].refresh(frm);
+   return frm;
+  };
+  const submitted = setup();
+  const original = JSON.stringify(submitted.doc);
+  const rpcCount = requests.length;
+  submitted.buttons.find(button=>button.label==="打印").fn();
+  assert.equal(opened.at(-1).searchParams.has("print_options"), false);
+  await submitted.buttons.find(button=>button.label===labels[dt]).fn();
+  const printDialog = dialogs.at(-1);
+  assert.equal(printDialog.label, "打开打印预览");
+  const values = Object.fromEntries(Object.keys(printDialog.values).map(key=>[key, Number(key==="show_images")]));
+  await printDialog.action(values);
+  const url = opened.at(-1);
+  assert.equal(url.pathname, "/api/method/solua_home.api.export.download_pdf");
+  assert.equal(url.searchParams.get("name"), "TEST-1");
+  assert.equal(url.searchParams.get("doctype"), dt);
+  assert.deepEqual(JSON.parse(url.searchParams.get("print_options")), values);
+  assert.equal(JSON.stringify(submitted.doc), original);
+  assert.equal(requests.length, rpcCount);
+  assert.equal(printDialog.hidden, true);
+  await setup().buttons.find(button=>button.label===labels[dt]).fn();
+  assert.deepEqual(dialogs.at(-1).values, values);
  }
  for (const dt of ["Sales Order","Sales Invoice","Delivery Note","Pick List"]) await assert_print_switches(dt);
  assert.equal(storage.size,4);

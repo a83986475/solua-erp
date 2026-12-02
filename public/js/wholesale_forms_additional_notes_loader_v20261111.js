@@ -1,6 +1,6 @@
 // Cache-busted loader for the doctype tools; refresh the current form after registration.
 (function () {
-	const src = "/assets/solua_home/js/wholesale_forms_stock_entry_v20261017.js?v=stock-entry-tools-20261111a";
+	const src = "/assets/solua_home/js/wholesale_forms_stock_entry_v20261017.js?v=read-only-print-20261202";
 	if (window.solua_home_wholesale_forms_ready) return;
 	if (document.querySelector("script[data-solua-wholesale-forms]")) return;
 	const script = document.createElement("script");

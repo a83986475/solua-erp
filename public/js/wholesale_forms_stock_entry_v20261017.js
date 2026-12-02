@@ -9,8 +9,6 @@
 	const sales_order_search_api = "solua_home.api.sales.search_sales_order_items";
 	const sales_order_store_options_api = "solua_home.api.sales.get_customer_store_options";
 	const reconciliation_balance_api = "erpnext.stock.doctype.stock_reconciliation.stock_reconciliation.get_stock_balance_for";
-	const active_print_format_api = "solua_home.api.a4_designer.get_active_format";
-	const print_formats = { "Sales Order": "ORDER CONFIRMACAO(PT）", "Delivery Note": "Guia de Remessa", "Pick List": "拣货单" };
 	const button_shell = typeof window !== "undefined" && window.solua_home_wholesale_button_shell;
 	const is_stock_entry_form = (frm) => frm.doctype === "Stock Entry";
 	const is_stock_reconciliation_form = (frm) => frm.doctype === "Stock Reconciliation";
@@ -769,15 +767,6 @@
 		dialog.fields_dict.barcode.$input.focus();
 	}
 
-	async function get_active_print_format(doctype, customer) {
-		try {
-			const response = await frappe.call({ method: active_print_format_api, args: { doctype, customer } });
-			return (response && response.message) || print_formats[doctype];
-		} catch (error) {
-			return print_formats[doctype];
-		}
-	}
-
 	function print_wholesale(frm) {
 		const has_column_switches = ["Sales Order", "Sales Invoice", "Delivery Note"].includes(frm.doctype);
 		const has_customer_merge_switch = ["Sales Order", "Sales Invoice", "Delivery Note"].includes(frm.doctype);
@@ -813,55 +802,10 @@
 					{ fieldname: "show_qr", label: __("显示色卡二维码"), fieldtype: "Check", default: print_default("show_qr", frm.doc.custom_print_color_qr ? 1 : 0) },
 				] : []),
 			],
-			primary_action_label: __("保存并打开预览"),
-			async primary_action(values) {
-				if (dialog.__printing) return;
-				dialog.__printing = true;
-				try {
-				const changes = {};
-				if (has_column_switches) {
-					if (frm.fields_dict.custom_print_item_name) changes.custom_print_item_name = values.show_item_name ? 1 : 0;
-					if (frm.fields_dict.custom_print_sku) changes.custom_print_sku = values.show_sku ? 1 : 0;
-					if (frm.fields_dict.custom_print_color_code) changes.custom_print_color_code = values.show_color ? 1 : 0;
-					if (frm.fields_dict.custom_print_cor) changes.custom_print_cor = values.show_color ? 1 : 0;
-					if (frm.fields_dict.custom_print_description) changes.custom_print_description = values.show_description ? 1 : 0;
-				}
-				if (has_customer_merge_switch && frm.fields_dict.custom_print_merge_order_code) {
-					changes.custom_print_merge_order_code = values.merge_order_code ? 1 : 0;
-				}
-				if (has_additional_notes_switch && frm.fields_dict.custom_print_additional_notes) {
-					changes.custom_print_additional_notes = values.show_additional_notes ? 1 : 0;
-				}
-				if (frm.doctype === "Delivery Note" && frm.fields_dict.custom_print_ordered_before) {
-					changes.custom_print_ordered_before = values.show_ordered_before ? 1 : 0;
-				}
-				if (frm.doctype === "Delivery Note" && frm.fields_dict.custom_print_current_remaining) {
-					changes.custom_print_current_remaining = values.show_current_remaining ? 1 : 0;
-				}
-				if (frm.doctype === "Delivery Note" && frm.fields_dict.custom_print_quantity) {
-					changes.custom_print_quantity = values.show_quantity ? 1 : 0;
-					if (frm.doctype === "Delivery Note" && frm.fields_dict.custom_print_rate) {
-						changes.custom_print_rate = values.show_rate ? 1 : 0;
-					}
-					if (frm.doctype === "Delivery Note" && frm.fields_dict.custom_print_amount) {
-						changes.custom_print_amount = values.show_amount ? 1 : 0;
-					}
-				}
-				if (frm.doctype === "Delivery Note" && frm.fields_dict.custom_print_traceability) {
-					changes.custom_print_traceability = values.show_traceability ? 1 : 0;
-				}
-				if (has_image_switches && frm.fields_dict.custom_print_color_images) changes.custom_print_color_images = values.show_images ? 1 : 0;
-				if (has_image_switches && frm.fields_dict.custom_print_color_qr) changes.custom_print_color_qr = values.show_qr ? 1 : 0;
-				if (Object.keys(changes).length) await frm.set_value(changes);
-				if (frm.is_dirty()) await frm.save(frm.doc.docstatus === 1 ? "Update" : undefined);
-				const format = await get_active_print_format(frm.doctype, frm.doc.customer);
-				const params = new URLSearchParams({ doctype: frm.doctype, name: frm.doc.name, format, no_letterhead: "0", trigger_print: "1" });
-				window.open(`/printview?${params.toString()}`, "_blank");
-				window.solua_home_print_preferences?.save(frm.doctype, values);
+			primary_action_label: __("打开打印预览"),
+			primary_action(values) {
+				window.solua_home_open_print_preview(frm, values);
 				dialog.hide();
-				} finally {
-					dialog.__printing = false;
-				}
 			},
 		});
 		dialog.show();

@@ -689,10 +689,45 @@ def _solua_pdf_options(doctype, print_format, mobile=False):
     return options
 
 
+def _apply_pdf_print_options(doc, options):
+    _require_doctype(doc.doctype)
+    if isinstance(options, str):
+        try:
+            options = frappe.parse_json(options)
+        except ValueError:
+            frappe.throw(_("Invalid print options"))
+    if not isinstance(options, dict):
+        frappe.throw(_("Invalid print options"))
+    fields_by_option = {
+        "show_item_name": ("custom_print_item_name",),
+        "show_sku": ("custom_print_sku",),
+        "show_color": ("custom_print_color_code", "custom_print_cor"),
+        "show_description": ("custom_print_description",),
+        "show_additional_notes": ("custom_print_additional_notes",),
+        "merge_order_code": ("custom_print_merge_order_code",),
+        "show_ordered_before": ("custom_print_ordered_before",),
+        "show_current_remaining": ("custom_print_current_remaining",),
+        "show_quantity": ("custom_print_quantity",),
+        "show_rate": ("custom_print_rate",),
+        "show_amount": ("custom_print_amount",),
+        "show_traceability": ("custom_print_traceability",),
+        "show_images": ("custom_print_color_images",),
+        "show_qr": ("custom_print_color_qr",),
+    }
+    for option, fields in fields_by_option.items():
+        value = options.get(option)
+        if value not in (0, 1):
+            continue
+        for field in fields:
+            if doc.meta.has_field(field):
+                doc.set(field, int(value))
+
+
 @frappe.whitelist(allow_guest=True)
 @frappe.concurrent_limit()
 def download_pdf(
-    doctype, name, format=None, doc=None, no_letterhead=0, language=None, letterhead=None, pdf_generator=None, mobile=0
+    doctype, name, format=None, doc=None, no_letterhead=0, language=None, letterhead=None, pdf_generator=None, mobile=0,
+    print_options=None,
 ):
     """Keep the detail/preview PDF button on the same A4 margin path as batch PDF."""
     from frappe.translate import print_language
@@ -700,11 +735,18 @@ def download_pdf(
 
     if pdf_generator is None:
         pdf_generator = "wkhtmltopdf"
-    doc = doc or frappe.get_doc(doctype, name)
+    if print_options is not None or not doc:
+        doc = frappe.get_doc(doctype, name)
     validate_print_permission(doc)
+    if print_options is not None:
+        # The loaded document is used only for this render.
+        _apply_pdf_print_options(doc, print_options)
     if doctype == "Sales Order" and (not format or format in ("ORDER CONFIRMACAO(PT）", "客户订单确认单（中文颜色版）")):
         from solua_home.api.a4_designer import _customer_print_format
         format = _customer_print_format(doctype, doc.get("customer"))
+    elif print_options is not None and not format and doctype in ("Delivery Note", "Pick List"):
+        from solua_home.api.a4_designer import _active_print_format
+        format = _active_print_format(doctype)
     pdf_options = _solua_pdf_options(doctype, format, mobile=mobile)
     with print_language(language):
         if pdf_options and pdf_generator == "wkhtmltopdf":
@@ -713,7 +755,7 @@ def download_pdf(
             html = _render_document_html(
                 doc,
                 format,
-                merge_customer=doctype in ("Sales Order", "Delivery Note"),
+                merge_customer=print_options is None and doctype in ("Sales Order", "Delivery Note"),
                 doctype=doctype,
                 no_letterhead=no_letterhead,
                 letterhead=letterhead,
