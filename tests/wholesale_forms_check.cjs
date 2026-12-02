@@ -388,16 +388,20 @@ process.once("beforeExit", () => {
  assert.equal(storage.size,4);
  const printPage = fs.readFileSync(path.join(appRoot, "printing/print_preview.html"), "utf8");
  const script = printPage.match(/<script>([\s\S]*?)<\/script>/)[1];
- let onLoad, printCalls = 0, fontsReady;
+ const printEvents = {};
+ let printCalls = 0, closeCalls = 0, fontsReady;
  vm.runInNewContext(script, {
   document:{addEventListener(){},querySelectorAll:()=>[],fonts:{ready:new Promise(resolve=>{fontsReady=resolve;})}},
-  window:{print(){printCalls++;},addEventListener(event, callback){assert.equal(event,"load");onLoad=callback;}},
+  window:{print(){printCalls++;},close(){closeCalls++;},addEventListener(event, callback){printEvents[event]=callback;}},
  });
- const printing = onLoad();
+ const printing = printEvents.load();
  assert.equal(printCalls, 0);
  fontsReady();
  await printing;
  assert.equal(printCalls, 1);
+ assert.equal(closeCalls, 0);
+ printEvents.afterprint();
+ assert.equal(closeCalls, 1);
  assert.match(printPage, /onclick="window\.print\(\)"/);
  await flush();
  completed = true;

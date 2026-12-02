@@ -30,6 +30,7 @@
 			}
 			document.querySelectorAll("svg[data-barcode-value]").forEach(render_barcode);
 		});
+		window.addEventListener("afterprint", () => window.close(), { once: true });
 		window.addEventListener("load", async () => {
 			await document.fonts.ready;
 			for (const row of document.querySelectorAll("tr")) {
