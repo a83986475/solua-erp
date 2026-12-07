@@ -6,6 +6,8 @@ from urllib.parse import parse_qs, urlparse
 import frappe
 from frappe import _
 
+from solua_home.printing.wecom_pdf_font import _pdf_item_header, fit_text_to_print_layout
+
 
 def _response_json(response, action):
     try:
@@ -360,22 +362,150 @@ def send_document_pdf_to_wechat(doctype, name):
     """Send a Delivery Note, Pick List, or Sales Invoice PDF to the group bot."""
     if doctype not in ("Delivery Note", "Pick List", "Sales Invoice"):
         frappe.throw("只支持发送交货单、拣货单和销售发票")
+    from solua_home.api.export import get_export_document
+
+    return _send_document_pdf(get_export_document(doctype, name))
+
+
+def _send_document_pdf(doc):
     webhook_url, key = _webhook_config()
 
     from solua_home.api.a4_designer import _active_print_format
-    from solua_home.api.export import _render_document_pdf, get_export_document
 
-    doc = get_export_document(doctype, name)
+    doctype = doc.doctype
     print_format = _active_print_format(doctype)
     if not print_format:
         frappe.throw(f"{doctype}没有可用的打印格式")
-    pdf = _render_document_pdf(
-        doc,
-        print_format,
-        merge_customer=doctype == "Delivery Note",
-        doctype=doctype,
+    if doctype == "Pick List":
+        pdf = _render_wechat_pick_list_pdf(doc, print_format)
+    else:
+        pdf = _render_wechat_delivery_or_invoice_pdf(doc, print_format)
+    pdf = fit_text_to_print_layout(pdf, doctype)
+    return _send_file(webhook_url, key, f"{doc.name}.pdf", pdf, "application/pdf")
+
+
+def _render_wechat_pick_list_pdf(doc, print_format):
+    from io import BytesIO
+
+    import pdfplumber
+    from frappe.utils.pdf import get_pdf
+    from solua_home.api.export import _render_document_html, _solua_pdf_options
+
+    html = _render_document_html(doc, print_format)
+    options = _solua_pdf_options(doc.doctype, print_format)
+    original = get_pdf(html, dict(options), smart_shrinking=True)
+    browser_font = re.search(r"--solua-font-size\s*:\s*(\d+)pt\s*;", html)
+    if not browser_font:
+        return original
+
+    with pdfplumber.open(BytesIO(original)) as pdf:
+        columns = _pdf_item_header(pdf.pages[0], 5)
+        if not columns:
+            return original
+        original_words = {word["text"] for page in pdf.pages for word in page.extract_words()}
+
+    # Keep the widths calculated for this document before enlarging its item text.
+    width = columns[-1]["x1"] - columns[0]["x0"]
+    css = ".print-format table.items{table-layout:fixed!important}"
+    for index, column in enumerate(columns, start=1):
+        css += (
+            f".print-format table.items thead th:nth-child({index})"
+            f"{{width:{100 * column['width'] / width:.6f}%!important;"
+            "min-width:0!important;box-sizing:border-box!important}"
+        )
+    font_size = int(browser_font.group(1)) / 0.8
+    css += (
+        ".print-format table.items tbody td:nth-child(3),"
+        f".print-format table.items tbody td:nth-child(5){{font-size:{font_size:g}pt!important}}"
     )
-    return _send_file(webhook_url, key, f"{name}.pdf", pdf, "application/pdf")
+    enlarged = get_pdf(html.replace("</head>", f"<style>{css}</style></head>", 1), options, smart_shrinking=True)
+
+    with pdfplumber.open(BytesIO(enlarged)) as pdf:
+        resized_columns = _pdf_item_header(pdf.pages[0], 5)
+        if len(resized_columns) != len(columns) or any(
+            abs(old["x1"] - new["x1"]) > 1 for old, new in zip(columns, resized_columns)
+        ):
+            return original
+        enlarged_words = {word["text"] for page in pdf.pages for word in page.extract_words()}
+        item_codes = {row.item_code for row in doc.get("locations", [])}
+        if (original_words & item_codes) - enlarged_words:
+            return original
+        if any(char["x1"] > page.width or char["x0"] < 0 for page in pdf.pages for char in page.chars):
+            return original
+    return enlarged
+
+
+def _pdf_numbered_words(pdf):
+    from collections import Counter
+
+    # The page number changes when a larger row moves to the next sheet.
+    return Counter(
+        word["text"]
+        for page in pdf.pages
+        for word in page.extract_words()
+        if word["bottom"] < page.height - 28 and any(char.isdigit() for char in word["text"])
+    )
+
+
+def _render_wechat_delivery_or_invoice_pdf(doc, print_format):
+    from io import BytesIO
+    from statistics import mode
+
+    import pdfplumber
+    from bs4 import BeautifulSoup
+    from frappe.utils.pdf import get_pdf
+    from solua_home.api.export import _render_document_html, _solua_pdf_options
+
+    delivery = doc.doctype == "Delivery Note"
+    html = _render_document_html(doc, print_format, merge_customer=delivery)
+    options = _solua_pdf_options(doc.doctype, print_format)
+    original = get_pdf(html, dict(options), smart_shrinking=True)
+    table = BeautifulSoup(html, "html.parser").select_one("table.items")
+    heading = table.select_one("thead tr:last-child") if table else None
+    if heading is None:
+        return original
+    column_count = len(heading.find_all("th", recursive=False))
+    with pdfplumber.open(BytesIO(original)) as pdf:
+        columns = _pdf_item_header(pdf.pages[0], column_count)
+        if not columns:
+            return original
+        original_words = _pdf_numbered_words(pdf)
+        right_margin = min(page.width - char["x1"] for page in pdf.pages for char in page.chars)
+        if delivery:
+            # The legacy 13px (9.75pt) cell font is shrunk differently for wider delivery notes.
+            browser_size = {8: 10.5, 9: 9, 10: 8}.get(column_count)
+            sizes = [round(char["size"], 2) for char in pdf.pages[0].chars if char["top"] > columns[0]["bottom"]]
+            if not browser_size or not sizes:
+                return original
+            font_size = browser_size * 9.75 / mode(sizes)
+            selector = ".print-format table.items tbody td.num"
+        else:
+            browser_font = re.search(r"\.print-format\s+\.items\s+td\s*\{\s*font-size\s*:\s*(\d+(?:\.\d+)?)pt", html)
+            if not browser_font:
+                return original
+            indices = [index for index, col in enumerate(table.select("colgroup col"), 1)
+                       if col.get("data-col") in ("sku", "qty", "rate", "amount")]
+            if not indices:
+                return original
+            font_size = float(browser_font.group(1)) / 0.8
+            selector = ",".join(f".print-format table.items tbody td:nth-child({index})" for index in indices)
+
+    css = f"{selector}{{font-size:{font_size:.3f}pt!important}}"
+    enlarged = get_pdf(html.replace("</head>", f"<style>{css}</style></head>", 1), options, smart_shrinking=True)
+    with pdfplumber.open(BytesIO(enlarged)) as pdf:
+        resized_columns = _pdf_item_header(pdf.pages[0], column_count)
+        if len(resized_columns) != len(columns) or any(
+            abs(old[edge] - new[edge]) > 1 for old, new in zip(columns, resized_columns) for edge in ("x0", "x1")
+        ):
+            return original
+        if original_words - _pdf_numbered_words(pdf):
+            return original
+        if any(
+            char["x1"] > page.width - max(0, right_margin - 1) or char["x0"] < 0
+            for page in pdf.pages for char in page.chars
+        ):
+            return original
+    return enlarged
 
 
 @frappe.whitelist()
