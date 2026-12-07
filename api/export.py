@@ -349,16 +349,24 @@ _CUSTOMER_GENERIC_NAME_RE = re.compile(
     r"(?<!\w)(?:L\.?\s*D\.?\s*A\.?|SU|SUPERMERCADO|SUPERMARKET|SUPER\s+MARKET)(?!\w)",
     re.IGNORECASE,
 )
+_WECOM_CUSTOMER_GENERIC_NAME_RE = re.compile(r"(?<!\w)(?:COMERCIAL|SERVI[CÇ]OS)(?!\w)", re.IGNORECASE)
 
 
-def _sales_order_customer_stem(value):
+def _sales_order_customer_stem(value, *, for_wecom=False):
     original = str(value or "").strip()
+    if for_wecom:
+        from unicodedata import normalize
+
+        original = normalize("NFC", original)
     generic_match = re.search(
         r"(?<!\w)(?:SUPERMERCADO|SUPERMARKET|SUPER\s+MARKET)(?!\w)",
         original,
         re.IGNORECASE,
     )
     cleaned = _CUSTOMER_GENERIC_NAME_RE.sub(" ", original)
+    if for_wecom:
+        cleaned = _WECOM_CUSTOMER_GENERIC_NAME_RE.sub(" ", cleaned.replace("&", " "))
+        generic_match = generic_match or _WECOM_CUSTOMER_GENERIC_NAME_RE.search(original)
     cleaned = re.sub(r"\s+", " ", cleaned).strip(" ,.-")
     if len(re.findall(r"[^\W_]", cleaned, re.UNICODE)) < 3 and generic_match:
         cleaned = f"{generic_match.group(0)} {cleaned}".strip()
@@ -366,8 +374,8 @@ def _sales_order_customer_stem(value):
     return cleaned[:100] or "未命名"
 
 
-def _sales_order_customer_pdf_filename(doc):
-    customer = _sales_order_customer_stem(doc.get("customer_name") or doc.get("customer"))
+def _sales_order_customer_pdf_filename(doc, *, for_wecom=False):
+    customer = _sales_order_customer_stem(doc.get("customer_name") or doc.get("customer"), for_wecom=for_wecom)
     order_tail = _safe_sales_order_filename(doc.name)[-4:]
     date = _document_date(doc, "transaction_date")
     return f"{customer}_{order_tail}_{date[4:6]}-{date[6:8]}.pdf"

@@ -250,7 +250,7 @@ def send_submitted_sales_order_to_wechat(sales_order, updated=False):
         if int(doc.docstatus or 0) != 1:
             return {"status": "skipped", "reason": "not submitted"}
         doc.check_permission("read")
-        stem = _sales_order_customer_pdf_filename(doc)[:-4]
+        stem = _sales_order_customer_pdf_filename(doc, for_wecom=True)[:-4]
         if updated:
             from solua_home.printing.wholesale import _collect
 
@@ -295,7 +295,7 @@ def send_sales_order_customer_files_to_wechat(name):
     from solua_home.api.export import _sales_order_customer_pdf_filename, get_export_document
 
     doc = get_export_document("Sales Order", name)
-    results, errors = _deliver_sales_order_files(doc, _sales_order_customer_pdf_filename(doc)[:-4])
+    results, errors = _deliver_sales_order_files(doc, _sales_order_customer_pdf_filename(doc, for_wecom=True)[:-4])
     if errors:
         frappe.log_error(", ".join(errors), f"Manual Sales Order WeCom send failed: {doc.name}")
     return {"results": results, "failed": [label for label in ("PDF", "XLSX") if label not in results]}
@@ -306,7 +306,18 @@ def send_sales_order_customer_pdf_to_wechat(name):
     from solua_home.api.export import _sales_order_customer_pdf_filename, get_export_document
 
     doc = get_export_document("Sales Order", name)
-    return _send_sales_order_pdf(doc, _sales_order_customer_pdf_filename(doc))
+    return _send_sales_order_pdf(doc, _sales_order_customer_pdf_filename(doc, for_wecom=True))
+
+
+def _without_latin_accents(filename):
+    from unicodedata import combining, name, normalize
+
+    characters = []
+    for character in filename:
+        if name(character, "").startswith("LATIN "):
+            character = "".join(part for part in normalize("NFD", character) if not combining(part))
+        characters.append(character)
+    return "".join(characters)
 
 
 def _send_sales_order_pdf(doc, filename):
@@ -319,7 +330,7 @@ def _send_sales_order_pdf(doc, filename):
         frappe.throw("销售订单没有可用的打印格式")
     merge_customer = bool(int(doc.get("custom_print_merge_order_code") or 0))
     pdf = _render_document_pdf(doc, print_format, merge_customer=merge_customer)
-    return _send_file(webhook_url, key, filename, pdf, "application/pdf")
+    return _send_file(webhook_url, key, _without_latin_accents(filename), pdf, "application/pdf")
 
 
 @frappe.whitelist()
@@ -327,7 +338,7 @@ def send_sales_order_customer_xlsx_to_wechat(name):
     from solua_home.api.export import _sales_order_customer_pdf_filename, get_export_document
 
     doc = get_export_document("Sales Order", name)
-    return _send_sales_order_xlsx(doc, f"{_sales_order_customer_pdf_filename(doc)[:-4]}.xlsx")
+    return _send_sales_order_xlsx(doc, f"{_sales_order_customer_pdf_filename(doc, for_wecom=True)[:-4]}.xlsx")
 
 
 def _send_sales_order_xlsx(doc, filename):
@@ -338,7 +349,7 @@ def _send_sales_order_xlsx(doc, filename):
     return _send_file(
         webhook_url,
         key,
-        filename,
+        _without_latin_accents(filename),
         xlsx,
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
