@@ -166,6 +166,14 @@ doc_events = {
 }
 
 # ------------------- 类重写 -------------------
+on_session_creation = [
+    "solua_home.api.mobile.log_employee_stock_login",
+]
+
+on_logout = [
+    "solua_home.api.mobile.log_employee_stock_logout",
+]
+
 extend_doctype_class = {
     "Sales Invoice": "solua_home.override.sales_invoice.CustomSalesInvoice",
     "Sales Order": "solua_home.override.sales_order.CustomSalesOrder",
@@ -264,7 +272,8 @@ app_include_css = [
 ]
 
 # 网站与登录页品牌样式（不修改 Frappe 核心模板）
-web_include_css = "/assets/solua_home/css/login.css?v=login-logo-3"
+web_include_css = "/assets/solua_home/css/login.css?v=login-logo-16"
+web_include_js = "/assets/solua_home/js/login_bilingual.js?v=login-bilingual-4"
 
 # 全局 JS：Link 输入框有内容时点击也弹出下拉（全站表单生效）+ 标签打印（Ctrl+L）+ 零售参数/商品打包/打印导入导出
 app_include_js = [
