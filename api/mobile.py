@@ -1,5 +1,7 @@
 """Administrator-only mobile lookup API."""
 
+import json
+
 import frappe
 from frappe import _
 from frappe.utils import add_months, flt, getdate, nowdate
@@ -1178,6 +1180,62 @@ def _employee_stock_result(result):
     }
 
 
+@frappe.write_only()
+def _log_employee_stock_query(query, result):
+    """Keep an immutable backend record without exposing audit writes to the viewer."""
+    try:
+        request = getattr(frappe.local, "request", None)
+        user_agent = str(getattr(request, "headers", {}).get("User-Agent", ""))[:500] if request else ""
+        doc = frappe.get_doc({
+            "doctype": "Solua Employee Stock Query Log",
+            "query_time": frappe.utils.now_datetime(),
+            "user": frappe.session.user,
+            "user_full_name": frappe.db.get_value("User", frappe.session.user, "full_name") or frappe.session.user,
+            "query_value": str(query or "").strip()[:140],
+            "status": result.get("state") or "error",
+            "result_count": len(result.get("variants") or []),
+            "result_summary": json.dumps(result.get("variants") or [], ensure_ascii=False, separators=(",", ":")),
+            "ip_address": str(getattr(frappe.local, "request_ip", "") or "")[:140],
+            "user_agent": user_agent,
+        })
+        doc.insert(ignore_permissions=True)
+        frappe.db.commit()
+    except Exception:
+        frappe.logger("solua_home").exception("员工库存查询审计记录写入失败")
+
+
+@frappe.write_only()
+def _log_employee_stock_login_event(user, operation):
+    """Archive employee login events without recording passwords or tokens."""
+    try:
+        if user == "Guest" or "Solua Stock Viewer" not in frappe.get_roles(user):
+            return
+        request = getattr(frappe.local, "request", None)
+        user_agent = str(getattr(request, "headers", {}).get("User-Agent", ""))[:500] if request else ""
+        doc = frappe.get_doc({
+            "doctype": "Solua Employee Stock Login Log",
+            "event_time": frappe.utils.now_datetime(),
+            "user": user,
+            "user_full_name": frappe.db.get_value("User", user, "full_name") or user,
+            "operation": operation,
+            "status": "Success",
+            "ip_address": str(getattr(frappe.local, "request_ip", "") or "")[:140],
+            "user_agent": user_agent,
+        })
+        doc.insert(ignore_permissions=True)
+        frappe.db.commit()
+    except Exception:
+        frappe.logger("solua_home").exception("员工登录审计记录写入失败")
+
+
+def log_employee_stock_login(login_manager=None):
+    _log_employee_stock_login_event(str(getattr(login_manager, "user", "") or frappe.session.user), "Login")
+
+
+def log_employee_stock_logout(login_manager=None):
+    _log_employee_stock_login_event(str(getattr(login_manager, "user", "") or frappe.session.user), "Logout")
+
+
 def _employee_stock_read_result(result):
     fields = ("item_code", "item_name", "image", "available_qty")
     return {
@@ -1287,7 +1345,10 @@ def _lookup_employee_stock_item(barcode):
 def lookup_employee_stock(barcode):
     """Return only the current default-warehouse stock fields for authorized staff."""
     _require_stock_viewer()
-    return _employee_stock_read_result(_lookup_employee_stock_item(barcode))
+    raw_result = _lookup_employee_stock_item(barcode)
+    result = _employee_stock_read_result(raw_result)
+    _log_employee_stock_query(barcode, result)
+    return result
 
 
 @frappe.whitelist()

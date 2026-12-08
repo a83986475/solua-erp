@@ -214,7 +214,7 @@
     <div class="mobile-panel mobile-login">
         <h2>Consulta de stock</h2>
         <p class="mobile-muted">Inicie sessão para consultar o stock.</p>
-        <a class="btn btn-primary" href="/login?redirect-to=/mobile%3Fview%3Dstock-employee">Iniciar sessão</a>
+        <a class="btn btn-primary" href="/login?redirect-to=/stock">Iniciar sessão</a>
     </div>
     {% elif not mobile_stock_employee_allowed %}
     <div class="mobile-panel mobile-login">
@@ -286,7 +286,7 @@
         }
         $("employee-stock-search").addEventListener("submit", (event) => { event.preventDefault(); lookup($("employee-stock-query").value); });
         $("employee-stock-open-camera").addEventListener("click", openCamera); $("employee-stock-stop-camera").addEventListener("click", stopCamera);
-        $("employee-stock-logout")?.addEventListener("submit", async (event) => { event.preventDefault(); try { await fetch(event.currentTarget.action, {method: "POST", credentials: "same-origin", headers: {"X-Frappe-CSRF-Token": "{{ csrf_token }}"}}); } finally { window.location.href = "/mobile?view=stock-employee"; } });
+        $("employee-stock-logout")?.addEventListener("submit", async (event) => { event.preventDefault(); try { await fetch(event.currentTarget.action, {method: "POST", credentials: "same-origin", headers: {"X-Frappe-CSRF-Token": "{{ csrf_token }}"}}); } finally { window.location.href = "/stock"; } });
     })();
     </script>
     {% endif %}

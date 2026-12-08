@@ -216,6 +216,7 @@ def after_install():
     ensure_whatsapp_module()
     ensure_stock_viewer_role()
     ensure_stock_viewer_item_select_permission()
+    sync_employee_stock_query_log()
     sync_whatsapp_doctypes()
     frappe.db.commit()
 
@@ -619,6 +620,19 @@ def sync_whatsapp_doctypes():
         json_path = os.path.join(base, doctype_name, doctype_name + ".json")
         if not os.path.exists(json_path):
             raise RuntimeError("Missing WhatsApp DocType: " + json_path)
+        import_file_by_path(json_path, force=True, ignore_version=True)
+
+
+def sync_employee_stock_query_log():
+    """Import the read-only backend archives for employee stock audit events."""
+    import os
+    from frappe.modules.import_file import import_file_by_path
+
+    base = os.path.join(os.path.dirname(__file__), "solua_wholesale", "doctype")
+    for doctype_name in ("solua_employee_stock_query_log", "solua_employee_stock_login_log"):
+        json_path = os.path.join(base, doctype_name, doctype_name + ".json")
+        if not os.path.exists(json_path):
+            raise RuntimeError("Missing employee stock audit DocType: " + json_path)
         import_file_by_path(json_path, force=True, ignore_version=True)
 
 

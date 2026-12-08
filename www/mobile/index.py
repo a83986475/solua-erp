@@ -8,6 +8,10 @@ def get_context(context):
     context.title = "管理员移动台"
     context.body_class = "solua-mobile-page"
     view = str(frappe.form_dict.get("view") or "stock").strip()
+    request = getattr(frappe.local, "request", None)
+    if view == "stock-employee" and str(getattr(request, "path", "") or "").rstrip("/") != "/stock":
+        frappe.local.response["http_status_code"] = 404
+        raise frappe.DoesNotExistError
     context.mobile_order = view == "order"
     context.mobile_customer = view == "customer"
     context.mobile_orders = view == "orders"

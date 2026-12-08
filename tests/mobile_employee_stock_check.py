@@ -18,7 +18,12 @@ assert 'rate' not in employee_api.split('"""', 2)[-1]
 index_py = (ROOT / "www" / "mobile" / "index.py").read_text(encoding="utf-8")
 assert 'view == "stock-employee"' in index_py
 assert 'frappe.has_permission("Sales Order", ptype="create")' in index_py
-assert 'redirect-to=/mobile%3Fview%3Dstock-employee' in page
+assert 'redirect-to=/stock' in page
+stock_py = (ROOT / "www" / "stock" / "index.py").read_text(encoding="utf-8")
+stock_template = (ROOT / "www" / "stock" / "index.html").read_text(encoding="utf-8")
+assert 'context.mobile_stock_employee = True' in stock_py
+assert "{% block footer %}{% endblock %}" in stock_template
+assert "{% block page_footer %}{% endblock %}" in stock_template
 assert 'lookup_employee_stock' in page
 assert 'BarcodeDetector' in page and 'ZXingBrowser' in page
 assert 'Terminar sessão' in page
