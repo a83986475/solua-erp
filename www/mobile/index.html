@@ -445,7 +445,7 @@
 
     <div class="mobile-panel" id="mobile-product-panel">
         <div class="mobile-step-head"><span id="mobile-product-step">{% if mobile_order or mobile_sales %}3. 添加商品{% else %}库存查询{% endif %}</span>{% if mobile_order or mobile_sales or mobile_stock %}<span class="mobile-view-toggle" id="mobile-product-view-toggle"><button type="button" data-mobile-product-view="detail">{% if mobile_order or mobile_sales %}单列详情{% else %}单列{% endif %}</button><button type="button" data-mobile-product-view="order">{% if mobile_order or mobile_sales %}双列下单{% else %}双列{% endif %}</button></span>{% else %}<span class="mobile-muted">可扫码、精确搜索变体货号或输入名称</span>{% endif %}</div>
-        {% if mobile_order or mobile_sales %}<label class="mobile-stock-filter"><input id="mobile-stock-only" type="checkbox">只显示有库存的商品</label>{% endif %}
+        {% if mobile_order or mobile_sales or mobile_stock %}<label class="mobile-stock-filter"><input id="mobile-stock-only" type="checkbox">只显示有库存的商品</label>{% endif %}
         <form class="mobile-search" id="mobile-search">
             <div class="mobile-query-wrap">
                 <input id="mobile-query" class="form-control" type="search" inputmode="text" autocomplete="off" autofocus
@@ -1211,10 +1211,13 @@ function soluaDeliveryMapRoutes(addresses, origin = "", returnToOrigin = false) 
 {% if mobile_admin and (mobile_stock or mobile_sales or mobile_order) %}
 <script>
 (() => {
-    const orderMode = ["order", "sales"].includes(new URLSearchParams(window.location.search).get("view"));
+    const view = new URLSearchParams(window.location.search).get("view");
+    const orderMode = ["order", "sales"].includes(view);
+    const stockMode = view === "stock";
     const productViewStorageKey = orderMode ? "solua-mobile-product-view" : "solua-mobile-stock-product-view";
+    const stockFilterStorageKey = orderMode ? "solua-mobile-sales-stock-only-v1" : "solua-mobile-stock-only-v1";
     const salesDraftStorageKey = "solua-mobile-sales-draft-v1";
-    const state = { company: "", warehouse: "", currency: "MZN", scanning: false, stream: null, cameraReader: null, cameraControls: null, cameraBusy: false, selected: "", suggestionTimer: 0, suggestionRequest: 0, customerTimer: 0, customerRequest: 0, customer: "", address: "", cart: [], orderName: "", submitted: false, orderBusy: false, draftSaveTimer: 0, productView: localStorage.getItem(productViewStorageKey) || (orderMode ? "order" : "detail"), stockOnly: orderMode && localStorage.getItem("solua-mobile-sales-stock-only-v1") === "1", lastLookupData: null };
+    const state = { company: "", warehouse: "", currency: "MZN", scanning: false, stream: null, cameraReader: null, cameraControls: null, cameraBusy: false, selected: "", suggestionTimer: 0, suggestionRequest: 0, customerTimer: 0, customerRequest: 0, customer: "", address: "", cart: [], orderName: "", submitted: false, orderBusy: false, draftSaveTimer: 0, productView: localStorage.getItem(productViewStorageKey) || (orderMode ? "order" : "detail"), stockOnly: (orderMode || stockMode) && localStorage.getItem(stockFilterStorageKey) === "1", lastLookupData: null };
     const $ = (id) => document.getElementById(id);
     const t = {
         loading: "{{ _('加载中…') }}", ready: "{{ _('请输入条码、货号或名称') }}", searching: "{{ _('查询中…') }}",
@@ -1737,7 +1740,7 @@ function soluaDeliveryMapRoutes(addresses, origin = "", returnToOrigin = false) 
         $("mobile-stock-only").checked = state.stockOnly;
         $("mobile-stock-only").addEventListener("change", () => {
             state.stockOnly = $("mobile-stock-only").checked;
-            localStorage.setItem("solua-mobile-sales-stock-only-v1", state.stockOnly ? "1" : "0");
+            localStorage.setItem(stockFilterStorageKey, state.stockOnly ? "1" : "0");
             if (state.lastLookupData) {
                 const visibleCount = render(state.lastLookupData);
                 setStatus(visibleCount ? t.ready : t.noStockData);
