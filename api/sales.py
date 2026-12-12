@@ -866,6 +866,7 @@ def _resolve_sales_item(input_row, context, strict=True):
     row = {
         "item_code": item_code,
         "item_name": details.get("item_name") or master.get("item_name") or item_code,
+        "item_group": master.get("item_group") or "",
         "description": display.get("description") or details.get("description") or "",
         "qty": input_row.get("qty", 1),
         "notes": input_row.get("notes") or "",
