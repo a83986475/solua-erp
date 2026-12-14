@@ -8,7 +8,7 @@ def version(ref, name):
 action = sys.argv[1] if len(sys.argv)>1 else "check"
 assert action in ("check","install","rollback","verify")
 base = "8eb53ae1e8"
-head = subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip()
+head = "1274e15403baa3acdbc0a71887852c5b7e08e411"
 payload = {name:[version(base,name).decode(),version(head,name).decode()] for name in paths}
 remote = """
 import json, base64, hashlib, os, shutil, tempfile, zlib
@@ -29,7 +29,11 @@ for name,(old,new) in payload.items():
     data = path.read_bytes()
     if norm(data) != (new if action in ('rollback','verify') else old):
         raise SystemExit('Unexpected production drift: '+name)
-    if action == 'rollback':
+    if action == 'verify':
+        result = data
+        manifest = json.loads((snap/'version.json').read_text())
+        assert manifest['commit']==head and hashlib.sha256(data).hexdigest()==manifest['files'][name]
+    elif action == 'rollback':
         result = (snap/name).read_bytes()
         assert norm(result)==old
     else:

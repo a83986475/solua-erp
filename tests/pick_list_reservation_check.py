@@ -27,6 +27,7 @@ class BasePickList:
 
 
 fake_frappe = types.ModuleType("frappe")
+fake_frappe._ = lambda text: text
 fake_frappe.get_doc = lambda *args: None
 fake_utils = types.ModuleType("frappe.utils")
 fake_utils.flt = lambda value: float(value or 0)
