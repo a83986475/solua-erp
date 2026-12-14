@@ -12,8 +12,7 @@ from solua_home.api.sales import (
     _resolve_sales_item,
     _resolve_sales_rows,
     _positive_integer,
-    get_sales_order_color_variants,
-    search_sales_order_items,
+    _sales_context,
     validate_sales_order_stock,
 )
 
@@ -1258,38 +1257,46 @@ def _employee_stock_defaults():
     return {"company": company.name, "currency": company.default_currency or "MZN", "warehouse": warehouse or ""}
 
 
-def _employee_stock_items(query):
-    query = str(query or "").strip()
-    if not query:
+def _mobile_candidates(query, group="", suggestions=False):
+    """Match identifiers before expanding templates. Never truncate before matching."""
+    query = str(query or "").strip().casefold()
+    group = str(group or "").strip()
+    if not query and not group:
         return []
+    fields = ["name", "item_code", "item_name", "variant_of", "has_variants", "item_group", "stock_uom", "sales_uom"]
     meta = frappe.get_meta("Item")
-    fields = ["name", "item_code", "item_name", "variant_of", "has_variants", "disabled", "item_group", "stock_uom", "sales_uom"]
-    for field in ("custom_order_code", "custom_label_barcode", "custom_color_code"):
-        if meta.has_field(field):
-            fields.append(field)
-    exact_codes = {query}
-    if not query.upper().startswith("SH"):
-        exact_codes.add(f"SH{query}")
-    exact_filters = [[field, "in", list(exact_codes)] for field in ("name", "item_code")]
-    exact_filters.extend([[field, "=", query] for field in ("custom_order_code", "custom_label_barcode", "custom_color_code") if field in fields])
-    rows = frappe.get_all("Item", filters={"disabled": 0}, or_filters=exact_filters, fields=fields, limit_page_length=20)
-    barcode_parents = frappe.db.sql("select parent from `tabItem Barcode` where barcode=%s limit 20", query, as_dict=True)
-    parent_names = [row.parent for row in barcode_parents if row.parent]
-    if parent_names:
-        rows.extend(frappe.get_all("Item", filters={"name": ["in", parent_names], "disabled": 0}, fields=fields, limit_page_length=20))
-    if not rows:
-        like = f"%{query}%"
-        rows = frappe.get_all("Item", filters={"disabled": 0}, or_filters=[
-            [field, "like", like] for field in ("name", "item_code", "item_name", "custom_order_code", "custom_label_barcode") if field in fields
-        ], fields=fields, order_by="has_variants desc, name asc", limit_page_length=100)
-    unique = {row.name: row for row in rows}
-    expanded = []
-    for row in unique.values():
-        if row.has_variants:
-            expanded.extend(frappe.get_all("Item", filters={"variant_of": row.name, "disabled": 0}, fields=fields, order_by="name asc", limit_page_length=100))
-        else:
-            expanded.append(row)
-    return list({row.name: row for row in expanded}.values())
+    fields += [f for f in ("custom_color_code", "custom_order_code", "custom_label_barcode", "custom_spu_code") if meta.has_field(f)]
+    filters = {"disabled": 0}
+    if group:
+        filters["item_group"] = group
+    # Small catalogue: one light query; only resolve stock and prices for matching rows.
+    items = frappe.get_all("Item", filters=filters, fields=fields, order_by="name asc", limit_page_length=0)
+    def value(row, key):
+        return str(row.get(key) or "").strip().casefold()
+
+    if not query:
+        return [row for row in items if not row.has_variants]
+    codes = {query} if query.startswith("sh") else {query, "sh" + query}
+    matches = [row for row in items if value(row, "name") in codes or value(row, "item_code") in codes]
+    if not matches:
+        parents = set(frappe.get_all("Item Barcode", filters={"barcode": query}, pluck="parent", limit_page_length=0))
+        matches = [row for row in items if row.name in parents or value(row, "custom_label_barcode") == query]
+    if not matches:
+        matches = [row for row in items if query in (value(row, "custom_color_code"), value(row, "custom_order_code"), value(row, "custom_spu_code"))
+                   or value(row, "item_code").endswith("-" + query)]
+    if not matches and not (query.isdecimal() and len(query) >= 8):
+        # Legacy colours only where the newer custom colour has not been set.
+        legacy = set(frappe.get_all("Item Variant Attribute", filters={"attribute": "Cor", "attribute_value": query},
+                                    pluck="parent", limit_page_length=0))
+        matches = [row for row in items if row.name in legacy and not value(row, "custom_color_code")]
+    if not matches and not (query.isdecimal() and len(query) >= 8):
+        matches = [row for row in items if any(query in value(row, key) for key in
+                   ("name", "item_code", "item_name", "custom_order_code", "custom_color_code", "custom_spu_code"))]
+    templates = {row.name for row in matches if row.has_variants}
+    if suggestions:
+        return [row for row in matches if row.has_variants] + [row for row in matches if not row.has_variants and row.variant_of not in templates]
+    names = {row.name for row in matches}
+    return [row for row in items if not row.has_variants and (row.name in names or row.variant_of in templates)]
 
 
 def _employee_stock_display_unit(item):
@@ -1329,7 +1336,8 @@ def _lookup_employee_stock_item(barcode):
         "selling_price_list": "Wholesale Selling",
     }
     rows, errors = [], []
-    for item in _employee_stock_items(barcode):
+    context["mobile_lookup"] = 1
+    for item in _mobile_candidates(barcode):
         row, row_errors = _resolve_sales_item({"item_code": item.name, "qty": 1, "warehouse": defaults["warehouse"]}, context, strict=False)
         if row:
             display_uom, conversion_factor = _employee_stock_display_unit(item)
@@ -1353,7 +1361,7 @@ def lookup_employee_stock(barcode):
 
 @frappe.whitelist()
 @frappe.read_only()
-def search_item_suggestions(query, limit=8):
+def search_item_suggestions(query, limit=8, item_group=None):
     """Return lightweight item candidates; full stock/price lookup stays on submit."""
     _require_admin()
     query = str(query or "").strip()
@@ -1364,52 +1372,7 @@ def search_item_suggestions(query, limit=8):
     except (TypeError, ValueError):
         limit = 8
 
-    fields = ["name", "item_code", "item_name", "variant_of", "has_variants"]
-    meta = frappe.get_meta("Item")
-    for field in ("custom_order_code", "custom_label_barcode"):
-        if meta.has_field(field):
-            fields.append(field)
-    exact_item_or_filters = [
-        [field, "=", query]
-        for field in ("name", "item_code", "custom_order_code", "custom_label_barcode")
-        if field in fields
-    ]
-    rows = frappe.get_all(
-        "Item",
-        filters={"disabled": 0},
-        or_filters=exact_item_or_filters,
-        fields=fields,
-        order_by="has_variants desc, name asc",
-        limit_page_length=limit,
-    ) if exact_item_or_filters else []
-    exact_barcode_parents = frappe.get_all(
-        "Item Barcode",
-        filters={"barcode": query},
-        fields=["parent"],
-        limit_page_length=limit,
-    )
-    parent_names = [row.parent for row in exact_barcode_parents if row.parent]
-    if parent_names:
-        rows.extend(frappe.get_all(
-            "Item",
-            filters={"name": ["in", parent_names], "disabled": 0},
-            fields=fields,
-            limit_page_length=limit,
-        ))
-    if not rows:
-        like = f"%{query}%"
-        rows = frappe.get_all(
-            "Item",
-            filters={"disabled": 0},
-            or_filters=[
-                [field, "like", like]
-                for field in ("name", "item_code", "item_name", "custom_order_code", "custom_label_barcode")
-                if field in fields
-            ],
-            fields=fields,
-            order_by="has_variants desc, name asc",
-            limit_page_length=limit,
-        )
+    rows = _mobile_candidates(query, item_group, suggestions=True)[:limit]
     unique = {}
     for row in rows:
         unique[row.name] = {
@@ -1442,45 +1405,18 @@ def _lookup_sales_order_item(barcode, warehouse=None, customer=None, item_group=
     }
     query = str(barcode or "").strip()
     group = str(item_group or "").strip()
-    if not query:
-        if not group:
-            return {"state": "no_data", "templates": [], "variants": []}
-        fuzzy = search_sales_order_items(
-            context=context,
-            filters={"search": "", "item_group": group, "warehouse": context["set_warehouse"]},
-        )
-        return _decorate_prices(
-            {
-                "state": "ok" if fuzzy.get("items") else "no_data",
-                "title": _("分组商品：{0}").format(group),
-                "templates": [],
-                "variants": fuzzy.get("items") or [],
-                "errors": fuzzy.get("errors") or [],
-            }
-        )
-
-    result = get_sales_order_color_variants(barcode=query, context=context)
-    if result.get("variants"):
-        if not group:
-            return _decorate_prices(result)
-        grouped_variants = [row for row in result.get("variants") or [] if row.get("item_group") == group]
-        if grouped_variants:
-            result["variants"] = grouped_variants
-            return _decorate_prices(result)
-
-    fuzzy = search_sales_order_items(
-        context=context,
-        filters={"search": query, "item_group": group, "warehouse": context["set_warehouse"]},
-    )
-    return _decorate_prices(
-        {
-            "state": "ok" if fuzzy.get("items") else "no_data",
-            "title": _("搜索结果：{0}").format(query),
-            "templates": [],
-            "variants": fuzzy.get("items") or [],
-            "errors": fuzzy.get("errors") or [],
-        }
-    )
+    context = _sales_context({**context, "mobile_lookup": 1})
+    rows, errors = [], []
+    for item in _mobile_candidates(query, group):
+        row, issues = _resolve_sales_item({"item_code": item.name, "qty": 1}, context, strict=False)
+        if row:
+            row["status"] = "；".join(issue["error"] for issue in issues)
+            rows.append(row)
+        errors.extend(issues)
+    return _decorate_prices({
+        "state": "ok" if rows else "no_data", "templates": [], "variants": rows, "errors": errors,
+        "title": _("搜索结果：{0}").format(query) if query else _("分组商品：{0}").format(group),
+    })
 
 
 @frappe.whitelist()

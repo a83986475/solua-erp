@@ -47,6 +47,10 @@ frappe.get_meta = lambda *_args, **_kwargs: types.SimpleNamespace(has_field=lamb
 sys.modules["frappe"] = frappe
 sys.modules["frappe.utils"] = frappe_utils
 
+store_api = types.ModuleType("solua_home.api.receivable_store")
+store_api.apply_invoice_store = lambda doc: None
+sys.modules[store_api.__name__] = store_api
+
 stock_api = types.ModuleType("solua_home.api.stock")
 stock_api.validate_transaction_quantities = lambda _doc: None
 sys.modules["solua_home.api.stock"] = stock_api
@@ -107,8 +111,8 @@ parsed, parse_errors = module._parse_table_rows([
 ])
 assert parsed[0]["qty"] == 5 and len(parse_errors) == 1 and "正整数" in parse_errors[0]["error"]
 
-# Regress the uploaded workbook export itself, then the supported CSV variants.
-real_csv = Path(r"C:\Users\Yang\Desktop\Solua\home store sales order.csv").read_bytes()
+# Portable GBK fixture with the same first two rows as the original desktop export.
+real_csv = "货号,数量\r\nSH151060-01,10\r\nSH151060-02,10\r\n".encode("gb18030")
 text, encoding = module._decode_csv_content(real_csv)
 table, delimiter = module._parse_csv_text(text, encoding)
 parsed_csv, errors_csv = module._parse_table_rows(table)
@@ -162,6 +166,8 @@ paste = module.preview_sales_order_paste("货号\t数量\nGOOD\t2\nGOOD\t1", jso
 assert paste["summary"] == {"valid": 1, "errors": 0} and paste["rows"][0]["qty"] == 3
 search = module.search_sales_order_items(json.dumps(context), json.dumps({"warehouse": "Receiving - SH", "in_stock": 1}))
 assert len(search["items"]) == 1 and search["items"][0]["available_qty"] == 7
+# Shared template barcode has no exact variant match.
+frappe.get_all = lambda doctype, **kwargs: []
 color_rows = module.get_sales_order_color_variants("TPL-BAR", json.dumps(context))
 assert color_rows["has_template"] and [row["color_code"] for row in color_rows["variants"]] == ["01", "02"]
 assert color_rows["variants"][0]["rate"] == 100 and "当前销售价格表" in color_rows["variants"][1]["status"]

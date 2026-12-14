@@ -35,6 +35,13 @@ def get_context(context):
     context.mobile_user_initials = (initials or "U").upper()
     roles = set(frappe.get_roles() or [])
     context.mobile_admin = frappe.session.user == "Administrator" or "System Manager" in roles
+    if context.mobile_admin and (context.mobile_sales or context.mobile_order or context.mobile_delivery):
+        from hashlib import sha256
+        from solua_home.api.mobile import _defaults
+
+        company = _defaults()["company"]
+        scope = "\0".join((frappe.local.site, frappe.session.user, company))
+        context.mobile_draft_scope = sha256(scope.encode()).hexdigest() if company else ""
     context.mobile_stock_employee_allowed = "Solua Stock Viewer" in roles
     if context.mobile_stock_employee:
         context.title = "Consulta de stock"

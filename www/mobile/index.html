@@ -558,6 +558,11 @@
             <span class="mobile-muted" id="mobile-result-meta"></span>
         </div>
         <div class="mobile-grid" id="mobile-grid"></div>
+        <div id="mobile-pages" hidden>
+            <button type="button" class="btn btn-default" id="mobile-prev">上一页</button>
+            <span id="mobile-page-info"></span>
+            <button type="button" class="btn btn-default" id="mobile-next">下一页</button>
+        </div>
     </div>
     <div class="mobile-image-modal" id="mobile-image-modal" hidden role="dialog" aria-modal="true" aria-labelledby="mobile-image-modal-caption">
         <div class="mobile-image-modal-content">
@@ -795,15 +800,17 @@ function soluaDeliveryMapRoutes(addresses, origin = "", returnToOrigin = false) 
     const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"}[c]));
     const num = (value) => Number(value || 0).toLocaleString(undefined, {maximumFractionDigits: 2});
     const link = (route, name) => `<a target="_blank" rel="noopener" href="/app/${route}/${encodeURIComponent(name)}">${esc(name)}</a>`;
-    const deliveryRouteDraftKey = "solua-mobile-delivery-route-v1";
+    const deliveryRouteDraftKey = "solua-mobile-delivery-route-v2:{{ mobile_draft_scope | default('') }}";
     let page = 1, requestId = 0, rows = [], stops = [], routeVersion = 0, map = null, mapPins = null;
     function saveRouteDraft() {
+        if (deliveryRouteDraftKey.endsWith(":")) return;
         if (!stops.length) return clearRouteDraft();
         localStorage.setItem(deliveryRouteDraftKey, JSON.stringify({saved_at: Date.now(), stops, origin: $("delivery-origin").value.trim(), return_to_origin: $("delivery-return").value}));
     }
     function clearRouteDraft() { localStorage.removeItem(deliveryRouteDraftKey); }
     function restoreRouteDraft() {
         try {
+            if (deliveryRouteDraftKey.endsWith(":")) return false;
             const draft = JSON.parse(localStorage.getItem(deliveryRouteDraftKey) || "null");
             if (!draft || !Array.isArray(draft.stops) || !draft.stops.length) return false;
             if (Date.now() - Number(draft.saved_at || 0) > 7 * 24 * 60 * 60 * 1000) { clearRouteDraft(); return false; }
@@ -1301,11 +1308,12 @@ function soluaDeliveryMapRoutes(addresses, origin = "", returnToOrigin = false) 
 (() => {
     const view = new URLSearchParams(window.location.search).get("view");
     const orderMode = ["order", "sales"].includes(view);
-    const stockMode = view === "stock";
+    const stockMode = !!document.getElementById("mobile-item-group-filter");
+    let lookupRequest = 0, resultPage = 1;
     const productViewStorageKey = orderMode ? "solua-mobile-product-view" : "solua-mobile-stock-product-view";
     const stockFilterStorageKey = orderMode ? "solua-mobile-sales-stock-only-v1" : "solua-mobile-stock-only-v1";
     const groupFilterStorageKey = "solua-mobile-stock-item-group-v1";
-    const salesDraftStorageKey = "solua-mobile-sales-draft-v1";
+    const salesDraftStorageKey = "solua-mobile-sales-draft-v2:{{ mobile_draft_scope | default('') }}";
     const state = { company: "", warehouse: "", currency: "MZN", scanning: false, stream: null, cameraReader: null, cameraControls: null, cameraBusy: false, selected: "", suggestionTimer: 0, suggestionRequest: 0, customerTimer: 0, customerRequest: 0, customer: "", address: "", cart: [], orderName: "", submitted: false, orderBusy: false, draftSaveTimer: 0, productView: localStorage.getItem(productViewStorageKey) || (orderMode ? "order" : "detail"), stockOnly: (orderMode || stockMode) && localStorage.getItem(stockFilterStorageKey) === "1", productGroup: stockMode ? localStorage.getItem(groupFilterStorageKey) || "" : "", lastLookupData: null };
     const $ = (id) => document.getElementById(id);
     const t = {
@@ -1328,6 +1336,7 @@ function soluaDeliveryMapRoutes(addresses, origin = "", returnToOrigin = false) 
     const clearSavedDraft = () => { clearTimeout(state.draftSaveTimer); if (orderMode) localStorage.removeItem(salesDraftStorageKey); hideDraftRecovery(); };
     function persistDraft() {
         if (!orderMode) return;
+        if (salesDraftStorageKey.endsWith(":")) return;
         clearTimeout(state.draftSaveTimer);
         state.draftSaveTimer = setTimeout(() => {
             if (state.submitted || !state.customer || !state.cart.length) return clearSavedDraft();
@@ -1342,6 +1351,7 @@ function soluaDeliveryMapRoutes(addresses, origin = "", returnToOrigin = false) 
     function readSavedDraft() {
         if (!orderMode) return null;
         try {
+            if (salesDraftStorageKey.endsWith(":")) return null;
             const draft = JSON.parse(localStorage.getItem(salesDraftStorageKey) || "null");
             if (!draft || !draft.customer || !Array.isArray(draft.cart) || !draft.cart.length) return null;
             if (Date.now() - Number(draft.saved_at || 0) > 7 * 24 * 60 * 60 * 1000) { clearSavedDraft(); return null; }
@@ -1397,7 +1407,13 @@ function soluaDeliveryMapRoutes(addresses, origin = "", returnToOrigin = false) 
         $("mobile-results").hidden = false;
         $("mobile-result-title").textContent = data.title || template.item_name || template.item_code || "";
         $("mobile-result-meta").textContent = variants.length ? `${variants.length} 项` : "";
-        $("mobile-grid").innerHTML = variants.length ? variants.map((row) => `
+        const pages = Math.max(1, Math.ceil(variants.length / 24));
+        resultPage = Math.min(pages, Math.max(1, resultPage));
+        $("mobile-pages").hidden = pages === 1;
+        $("mobile-page-info").textContent = resultPage + " / " + pages;
+        $("mobile-prev").disabled = resultPage === 1;
+        $("mobile-next").disabled = resultPage === pages;
+        $("mobile-grid").innerHTML = variants.length ? variants.slice((resultPage - 1) * 24, resultPage * 24).map((row) => `
             <article class="mobile-card ${state.selected === row.item_code ? "selected" : ""}" data-code="${esc(row.item_code)}">
                 ${row.image ? `<img src="${esc(row.image)}" alt="${esc(row.color || row.item_name)}" loading="lazy">` : ""}
                 <div class="mobile-card-body">
@@ -1693,11 +1709,12 @@ function soluaDeliveryMapRoutes(addresses, origin = "", returnToOrigin = false) 
     function suggest(value) {
         const query = String(value || "").trim();
         clearTimeout(state.suggestionTimer);
+        ++state.suggestionRequest;
         if (query.length < 2) return hideSuggestions();
         const request = ++state.suggestionRequest;
         state.suggestionTimer = setTimeout(async () => {
             try {
-                const data = await call("solua_home.api.mobile.search_item_suggestions", { query, limit: 8 });
+                const data = await call("solua_home.api.mobile.search_item_suggestions", { query, limit: 8, item_group: state.productGroup });
                 if (request === state.suggestionRequest) renderSuggestions(data.items);
             } catch (error) { if (request === state.suggestionRequest) hideSuggestions(); }
         }, 250);
@@ -1707,6 +1724,10 @@ function soluaDeliveryMapRoutes(addresses, origin = "", returnToOrigin = false) 
         const barcode = String(value || "").trim();
         const group = stockMode ? state.productGroup : "";
         if (!barcode && !group) return;
+        const request = ++lookupRequest;
+        resultPage = 1;
+        $("mobile-results").hidden = true;
+        $("mobile-pages").hidden = true;
         if (orderMode && !state.customer) return setStatus(t.customerFirst);
         window.soluaMobileOpenDetails("mobile-new-sales-order");
         ++state.suggestionRequest;
@@ -1718,6 +1739,7 @@ function soluaDeliveryMapRoutes(addresses, origin = "", returnToOrigin = false) 
         setStatus(t.searching);
         try {
             const data = await call("solua_home.api.mobile.lookup", { barcode, warehouse: $("mobile-warehouse").value.trim(), customer: state.customer, item_group: group });
+            if (request !== lookupRequest) return;
             if (data.state === "no_permission") throw new Error(t.noPermission);
             if (data.state !== "ok" || !(data.variants || []).length) {
                 $("mobile-results").hidden = false;
@@ -1797,6 +1819,14 @@ function soluaDeliveryMapRoutes(addresses, origin = "", returnToOrigin = false) 
         }
     }
 
+    for (const [id, step] of [["mobile-prev", -1], ["mobile-next", 1]]) {
+        $(id).addEventListener("click", () => {
+            if (!state.lastLookupData) return;
+            resultPage += step;
+            render(state.lastLookupData);
+            $("mobile-results").scrollIntoView({block: "start"});
+        });
+    }
     $("mobile-search").addEventListener("submit", (event) => { event.preventDefault(); lookup($("mobile-query").value); });
     $("mobile-query").addEventListener("input", (event) => suggest(event.target.value));
     $("mobile-query").addEventListener("focus", (event) => suggest(event.target.value));
@@ -1843,10 +1873,13 @@ function soluaDeliveryMapRoutes(addresses, origin = "", returnToOrigin = false) 
         $("mobile-item-group-filter").addEventListener("change", () => {
             state.productGroup = $("mobile-item-group-filter").value;
             localStorage.setItem(groupFilterStorageKey, state.productGroup);
-            if (state.lastLookupData) {
-                const visibleCount = render(state.lastLookupData);
-                setStatus(visibleCount ? t.ready : t.noGroupData);
-            }
+            ++lookupRequest;
+            ++state.suggestionRequest;
+            clearTimeout(state.suggestionTimer);
+            hideSuggestions();
+            state.lastLookupData = null;
+            $("mobile-results").hidden = true;
+            setStatus(state.productGroup ? "留空点击查询可查看全组商品" : t.ready);
         });
     }
     document.addEventListener("click", (event) => {

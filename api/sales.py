@@ -911,8 +911,8 @@ def _resolve_sales_item(input_row, context, strict=True):
         "available_qty": available_qty,
         "available_sales_qty": flt(available_qty / conversion_factor) if conversion_factor else available_qty,
         "pack_size": conversion_factor if conversion_factor > 1 and uom != stock_uom else 0,
-        "wholesale_rate": 0 if cint(context.get("stock_entry")) or cint(context.get("stock_reconciliation")) else _display_price(item_code, context, "Wholesale Selling", warehouse),
-        "standard_selling_rate": 0 if cint(context.get("stock_entry")) or cint(context.get("stock_reconciliation")) else _display_price(item_code, context, "Standard Selling", warehouse),
+        "wholesale_rate": 0 if context.get("mobile_lookup") or cint(context.get("stock_entry")) or cint(context.get("stock_reconciliation")) else _display_price(item_code, context, "Wholesale Selling", warehouse),
+        "standard_selling_rate": 0 if context.get("mobile_lookup") or cint(context.get("stock_entry")) or cint(context.get("stock_reconciliation")) else _display_price(item_code, context, "Standard Selling", warehouse),
         "errors": errors,
     }
     if errors and strict:
