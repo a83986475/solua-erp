@@ -232,3 +232,28 @@ Payment Reference No,付款参考号
 Payment Reference Date,付款参考日期
 
 Template Stock Tree,库存树报表
+Overview,总览
+Loading overview…,正在加载总览…
+Could not load the overview. Reopen this tab to try again.,无法加载总览。请重新打开此页签重试。
+No accessible companies.,没有可访问的公司。
+Open Orders,未结订单
+Outstanding Receivables,应收余额
+Outstanding Payables,应付余额
+Unallocated Receipts,未核销收款
+Unallocated Advances,未核销预付款
+Credit Limit Used,信用额度占用
+No credit limit set,未设信用额度
+Recent Transactions,近期交易
+Invalid party type.,往来方类型无效。
+Not permitted for this company.,无权访问这家公司。
+Monthly Customer Statement,客户月结对账单
+Statement Month,对账月份
+Export Chinese PDF,导出中文 PDF
+Export Chinese Excel,导出中文 Excel
+Select a valid month that is not in the future.,请选择有效且未超出本月的月份。
+You do not have permission to export this customer statement.,你没有权限导出该客户的对账单。
+Unable to download the customer statement.,无法下载客户对账单。
+Statement Start Month,开始月份
+Statement End Month,结束月份
+The end month cannot be before the start month.,结束月份不能早于开始月份。
+Select a valid range of months ending no later than this month.,请选择有效账期，结束月份不能超过本月。

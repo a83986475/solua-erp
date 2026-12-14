@@ -283,8 +283,13 @@ def validate_sales_invoice(doc, method=None):
                 _("折扣 {0}% 未经审批：提交前需管理员输入审批密码").format(max_pct)
             )
 
-    # ── 成本价校验：任何行的实际售价不得低于成本价（硬拦截，管理员也不例外） ──
+    # 成本价拦截只适用于正常销售的正数量行。
+    if cint(doc.get("is_return")):
+        return
+
     for item in doc.get("items", []):
+        if flt(item.get("qty")) <= 0:
+            continue
         selling_price = flt(item.get("rate")) or 0
         if selling_price <= 0:
             continue
@@ -882,6 +887,7 @@ def _resolve_sales_item(input_row, context, strict=True):
     row = {
         "item_code": item_code,
         "item_name": details.get("item_name") or master.get("item_name") or item_code,
+        "item_group": master.get("item_group") or "",
         "description": display.get("description") or details.get("description") or "",
         "qty": input_row.get("qty", 1),
         "notes": input_row.get("notes") or "",

@@ -20,27 +20,10 @@
 						{ fieldname: "show_images", label: __("显示颜色图片"), fieldtype: "Check", default: fallback("show_images", frm.doc.custom_print_color_images ? 1 : 0) },
 						{ fieldname: "show_qr", label: __("显示色卡二维码"), fieldtype: "Check", default: fallback("show_qr", frm.doc.custom_print_color_qr ? 1 : 0) },
 					],
-					primary_action_label: __("保存并打开预览"),
+					primary_action_label: __("打开打印预览"),
 					primary_action(values) {
-						const print_values = {
-							custom_print_item_name: values.show_item_name ? 1 : 0,
-							custom_print_sku: values.show_sku ? 1 : 0,
-							custom_print_color_code: values.show_color ? 1 : 0,
-							custom_print_cor: values.show_color ? 1 : 0,
-							custom_print_merge_order_code: values.merge_order_code ? 1 : 0,
-							custom_print_description: values.show_description ? 1 : 0,
-							custom_print_color_images: values.show_images ? 1 : 0,
-							custom_print_color_qr: values.show_qr ? 1 : 0,
-						};
-						const save = frm.doc.docstatus === 1
-							? frappe.call({ method: "frappe.client.set_value", args: { doctype: frm.doctype, name: frm.doc.name, fieldname: print_values } }).then(() => frm.reload_doc())
-							: frm.set_value(print_values).then(() => frm.save());
-						save.then(() => {
-							const params = new URLSearchParams({ doctype: "Sales Invoice", name: frm.doc.name, no_letterhead: "0", trigger_print: "1" });
-							window.open(`/printview?${params.toString()}`, "_blank");
-							window.solua_home_print_preferences?.save(frm.doctype, values);
-							dialog.hide();
-						});
+						window.solua_home_open_print_preview(frm, values);
+						dialog.hide();
 					},
 				});
 				dialog.show();

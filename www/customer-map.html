@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:," />
+    <title>客户地图</title>
+    <link rel="stylesheet" href="/assets/solua_home/vendor/customer-map/leaflet-1.9.4/leaflet.css" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <style>
+      :root {
+        --bg: #f2f3f0;
+        --surface: #ffffff;
+        --surface-2: #e9ede8;
+        --ink: #1b241f;
+        --muted: #5d6a61;
+        --faint: #87938a;
+        --accent: #0b6b4a;
+        --accent-soft: #e2efe8;
+        --accent-ink: #ffffff;
+        --hot: #d9481c;
+        --line: #dde2dc;
+        --warn-bg: #fdf3e0;
+        --warn-ink: #7a5410;
+        --warn-line: #ecd9ac;
+        --shadow: 0 1px 2px rgba(20, 35, 26, .06), 0 6px 18px rgba(20, 35, 26, .07);
+        color-scheme: light dark;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #11150f;
+          --surface: #1a201a;
+          --surface-2: #232b23;
+          --ink: #e9ede9;
+          --muted: #a3aea4;
+          --faint: #77837a;
+          --accent: #35b985;
+          --accent-soft: #173528;
+          --accent-ink: #0c1a13;
+          --hot: #ff7a4d;
+          --line: #2d362d;
+          --warn-bg: #2e2410;
+          --warn-ink: #eec987;
+          --warn-line: #57451c;
+          --shadow: 0 1px 2px rgba(0,0,0,.4), 0 6px 18px rgba(0,0,0,.35);
+        }
+      }
+      * { box-sizing: border-box; }
+      html { -webkit-text-size-adjust: 100%; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", "Segoe UI", sans-serif;
+        font-size: 15px;
+        line-height: 1.55;
+      }
+      button, input { font: inherit; }
+      button, [role="button"], select, summary, input:not([type="checkbox"], [type="radio"]) { min-height: 2.25rem; }
+      a { color: var(--accent); }
+
+      .wrap { max-width: 1180px; margin: 0 auto; padding: 20px 16px 40px; }
+
+      header.page-head { margin-bottom: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+      h1 { font-size: 27px; line-height: 1.2; margin: 0; letter-spacing: .01em; }
+      .export-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+      .export-actions .btn { cursor: pointer; font-size: 15px; }
+
+      .controls {
+        display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+        margin: 16px 0 12px;
+      }
+      .seg { display: inline-flex; background: var(--surface-2); border-radius: 10px; padding: 3px; gap: 2px; }
+      .seg button {
+        border: 0; background: transparent; color: var(--muted); border-radius: 8px;
+        padding: 6px 14px; cursor: pointer; font-weight: 600; min-height: 2.25rem;
+      }
+      .seg button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); }
+      .search { flex: 1 1 200px; min-width: 170px; }
+      .search input {
+        width: 100%; border: 1px solid var(--line); border-radius: 10px; background: var(--surface);
+        color: var(--ink); padding: 8px 12px; outline: none;
+      }
+      .search input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+      .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 14px; }
+      .chip {
+        border: 1px solid var(--line); background: var(--surface); color: var(--muted);
+        border-radius: 999px; padding: 5px 12px; cursor: pointer; font-size: 13px; min-height: 2.25rem;
+      }
+      .chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+      .chip .n { opacity: .75; font-size: 12px; margin-left: 2px; }
+
+      .map-shell {
+        background: var(--surface); border: 1px solid var(--line); border-radius: 14px;
+        box-shadow: var(--shadow); overflow: hidden;
+      }
+      #map { height: 54vh; min-height: 340px; width: 100%; }
+
+      /* Numbered pins rendered by the map control */
+      .pin {
+        width: 26px; height: 26px; border-radius: 50%;
+        background: var(--accent); color: #fff;
+        border: 2px solid #fff; box-shadow: 0 1px 5px rgba(0,0,0,.35);
+        display: flex; align-items: center; justify-content: center;
+        font-size: 12.5px; font-weight: 700; line-height: 1; cursor: pointer;
+      }
+      .pin--on { background: var(--hot); transform: scale(1.22); }
+
+      .detail {
+        margin-top: 12px; background: var(--surface); border: 1px solid var(--line);
+        border-radius: 14px; box-shadow: var(--shadow); padding: 14px 16px;
+      }
+      .detail h2 { font-size: 18px; margin: 0 0 2px; }
+      .detail .legal { color: var(--faint); font-size: 12.5px; margin: 0 0 8px; }
+      .detail dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 0 0 12px; font-size: 14px; }
+      .detail dt { color: var(--muted); white-space: nowrap; }
+      .detail dd { margin: 0; }
+      .detail .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+      .btn {
+        display: inline-flex; align-items: center; gap: 6px; text-decoration: none;
+        border-radius: 10px; padding: 8px 16px; font-weight: 600; min-height: 2.5rem;
+        border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+      }
+      .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+
+      main { margin-top: 18px; }
+
+      .city-branch {
+        margin: 0 0 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface);
+      }
+      .city-branch summary {
+        padding: 8px 12px; cursor: pointer; font-weight: 650; overflow-wrap: anywhere;
+      }
+      .city-branch .cnt {
+        margin-inline-start: 8px; color: var(--muted); font-size: 13px; font-weight: 400;
+      }
+      .area-branch {
+        margin: 0 8px 6px 16px; border-inline-start: 2px solid var(--line);
+      }
+      .area-branch > summary { font-size: 14px; background: var(--surface-2); border-radius: 8px; }
+      .area-branch .rows { padding: 6px 0 2px 8px; }
+      .rows { display: flex; flex-direction: column; gap: 6px; }
+      .row {
+        display: flex; gap: 11px; align-items: flex-start; text-align: left; width: 100%;
+        background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+        padding: 10px 12px; cursor: pointer; color: var(--ink);
+      }
+      .row:hover { border-color: var(--accent); }
+      .row .num {
+        flex: 0 0 auto; width: 25px; height: 25px; border-radius: 50%; margin-top: 1px;
+        background: var(--accent); color: #fff; font-size: 12.5px; font-weight: 700;
+        display: flex; align-items: center; justify-content: center;
+      }
+      .row.map-selected { border-color: var(--hot); box-shadow: 0 0 0 2px color-mix(in srgb, var(--hot) 35%, transparent); }
+      .row.map-selected .num { background: var(--hot); }
+      .row .body { flex: 1 1 auto; min-width: 0; }
+      .row .name { font-weight: 650; font-size: 15px; display: block; }
+      .row .meta { color: var(--muted); font-size: 13px; display: block; overflow-wrap: anywhere; }
+      .no-match { display: none; color: var(--muted); padding: 18px 4px; }
+      .no-match.show { display: block; }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header class="page-head">
+        <h1>客户地图</h1>
+        <div class="export-actions">
+          <button type="button" class="btn primary" id="export-kml" disabled>导出 KML</button>
+          <button type="button" class="btn primary" id="export-csv" disabled>导出 CSV</button>
+        </div>
+      </header>
+
+      <div class="controls">
+        <div class="seg" role="group" aria-label="地图范围">
+          <button type="button" id="view-all" aria-pressed="true">全国</button>
+          <button type="button" id="view-maputo" aria-pressed="false">马普托近景</button>
+        </div>
+        <label class="search">
+          <input type="search" id="q" aria-label="搜索客户" placeholder="搜客户名、城市、街区…" autocomplete="off" />
+        </label>
+      </div>
+      <div class="chips" id="chips" role="group" aria-label="按城市筛选列表"></div>
+
+      <section class="map-shell" aria-label="客户分布地图">
+        <div id="map" role="application" aria-label="客户分布交互地图"></div>
+      </section>
+
+      <div class="detail" id="detail" hidden></div>
+
+      <main>
+        <div id="list"></div>
+        <p class="no-match" id="no-match" role="status">没有匹配的客户</p>
+      </main>
+    </div>
+
+    <script defer src="/assets/solua_home/vendor/customer-map/leaflet-1.9.4/leaflet.js"></script>
+    <script defer src="/assets/solua_home/js/customer-map.js?v=20261202-area-tree"></script>
+  </body>
+</html>

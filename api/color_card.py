@@ -135,6 +135,10 @@ def get_item_color_image(item):
     return item.get("image") or ""
 
 
+def _public_image(path):
+    return path if isinstance(path, str) and path.startswith("/files/") and "/" not in path[7:] else ""
+
+
 def _public_variant(item, template_order_code=""):
     image = get_item_color_image(item)
     return {
@@ -144,7 +148,7 @@ def _public_variant(item, template_order_code=""):
         "color_name": item.get("custom_color_code") or _variant_attributes(item.name).get("Cor") or item.get("custom_pos_short_name") or "",
         "name": item.get("custom_chinese_name") or item.item_name,
         "item_name": item.item_name,
-        "image": image,
+        "image": _public_image(image),
         "spec_summary": item.get("custom_spec_summary") or "",
         "stock_uom": item.get("stock_uom") or "",
     }
@@ -155,6 +159,9 @@ def _build_public_card(template_code):
         return None
 
     template = frappe.get_doc("Item", template_code)
+    if template.disabled or template.variant_of:
+        return None
+    info_only = template.item_code == "SH151047"
     fields = _item_fields()
     variants = frappe.get_all(
         "Item",
@@ -165,7 +172,7 @@ def _build_public_card(template_code):
         },
         fields=fields,
         order_by="item_code asc",
-    )
+    ) if template.has_variants and not info_only else []
 
     return {
         "template_code": template.item_code,
@@ -173,7 +180,7 @@ def _build_public_card(template_code):
         "spu_code": template.get("custom_spu_code") or "",
         "name": template.get("custom_chinese_name") or template.item_name,
         "item_name": template.item_name,
-        "image": template.get("image") or "",
+        "image": "" if info_only else _public_image(template.get("image")),
         "spec_summary": template.get("custom_spec_summary") or "",
         "stock_uom": template.get("stock_uom") or "",
         "variants": [_public_variant(item, template.get("custom_order_code") or template.item_code) for item in variants],
@@ -183,6 +190,8 @@ def _build_public_card(template_code):
 @frappe.whitelist(allow_guest=True)
 def get_public_color_card(query=None):
     """公开查询色卡；未发布商品统一返回 not_found。"""
+    if not isinstance(query, str):
+        return None
     for item_code in _find_item_codes(query):
         item = frappe.db.get_value(
             "Item",
@@ -192,11 +201,11 @@ def get_public_color_card(query=None):
         )
         if not item or item.disabled:
             continue
-        template_code = item.variant_of or (item.item_code if item.has_variants else None)
-        if template_code:
-            card = _build_public_card(template_code)
-            if card:
-                return card
+        if item.variant_of and not _is_published(item.item_code):
+            continue
+        card = _build_public_card(item.variant_of or item.item_code)
+        if card:
+            return card
 
     return None
 
@@ -220,10 +229,10 @@ def get_public_catalog(limit=60, start=0):
     except (TypeError, ValueError):
         start = 0
 
-    templates = frappe.get_all(
+    roots = frappe.get_all(
         "Item",
         filters={
-            "has_variants": 1,
+            "variant_of": ["is", "not set"],
             "disabled": 0,
             "custom_color_card_published": 1,
         },
@@ -234,7 +243,7 @@ def get_public_catalog(limit=60, start=0):
     )
 
     cards = []
-    for row in templates[:limit]:
+    for row in roots[:limit]:
         card = _build_public_card(row.item_code)
         if card:
             cards.append(card)
@@ -242,7 +251,7 @@ def get_public_catalog(limit=60, start=0):
     return {
         "items": cards,
         "logo": "/files/solua-logo.jpg",
-        "next_start": start + limit if len(templates) > limit else None,
+        "next_start": start + limit if len(roots) > limit else None,
     }
 
 
@@ -254,12 +263,12 @@ def get_public_color_card_url(item_or_code):
         return ""
 
     item = frappe.db.get_value(
-        "Item", item_code, ["item_code", "variant_of", "has_variants", "custom_order_code"], as_dict=True
+        "Item", item_code, ["item_code", "variant_of", "disabled", "custom_order_code"], as_dict=True
     )
-    if not item:
+    if not item or item.disabled or not _is_published(item.item_code):
         return ""
-    template_code = item.variant_of or (item.item_code if item.has_variants else None)
-    if not template_code or not _is_published(template_code):
+    template_code = item.variant_of or item.item_code
+    if item.variant_of and (not _is_published(template_code) or frappe.db.get_value("Item", template_code, "disabled")):
         return ""
 
     key = frappe.db.get_value("Item", template_code, "custom_order_code") or template_code

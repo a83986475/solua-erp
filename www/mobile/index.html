@@ -17,7 +17,7 @@
     body.solua-mobile-page .navbar-nav { flex-direction: row !important; }
     body.solua-mobile-page .navbar .nav-item.dropdown { position: relative; }
     body.solua-mobile-page .navbar .dropdown-menu { position: absolute !important; top: 100% !important; right: 0 !important; left: auto !important; float: none !important; margin-top: 0 !important; }
-    body.solua-order-entry-page .navbar { display: none !important; }
+    body.solua-order-entry-page .navbar, body.solua-stock-employee-page .navbar { display: none !important; }
     .mobile-app { max-width: 760px; margin: 0 auto; padding: 14px 12px 42px; }
     body.solua-delivery-desktop .mobile-app { max-width: 1180px; }
     body.solua-delivery-desktop #delivery-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
@@ -56,6 +56,8 @@
     .mobile-view-toggle button.active { background: #fff; box-shadow: 0 1px 4px rgba(22, 58, 95, .16); font-weight: 700; }
     .mobile-stock-filter { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; color: var(--mobile-muted); font-size: 13px; }
     .mobile-stock-filter input { width: 18px; height: 18px; margin: 0; }
+    .mobile-group-filter { display: inline-flex; align-items: center; gap: 6px; margin: 8px 8px 0 0; color: var(--mobile-muted); font-size: 13px; }
+    .mobile-group-filter select { min-height: 34px; min-width: 118px; font-size: 14px; }
     .mobile-camera { display: none; margin-top: 10px; }
     .mobile-camera video { display: block; width: 100%; max-height: 300px; object-fit: cover; border-radius: 10px; background: #111; }
     .mobile-camera-actions { display: flex; gap: 8px; margin-top: 8px; }
@@ -205,7 +207,92 @@
 </style>
 
 <div class="mobile-app">
-    {% if not mobile_admin and not mobile_order_entry %}
+    {% if mobile_stock_employee %}
+    <div class="mobile-head">
+        <h1>Consulta de stock</h1>
+        {% if mobile_stock_employee_allowed %}<form id="employee-stock-logout" method="post" action="/api/method/logout"><input type="hidden" name="csrf_token" value="{{ csrf_token }}"><button class="btn btn-default btn-sm" type="submit">Terminar sessão</button></form>{% endif %}
+    </div>
+    {% if frappe.session.user == "Guest" %}
+    <div class="mobile-panel mobile-login">
+        <h2>Consulta de stock</h2>
+        <p class="mobile-muted">Inicie sessão para consultar o stock.</p>
+        <a class="btn btn-primary" href="/login?redirect-to=/stock">Iniciar sessão</a>
+    </div>
+    {% elif not mobile_stock_employee_allowed %}
+    <div class="mobile-panel mobile-login">
+        <h2>Acesso não autorizado</h2>
+        <p class="mobile-muted">Esta página é apenas para colaboradores autorizados.</p>
+    </div>
+    {% else %}
+    <div class="mobile-feedback" id="employee-stock-feedback" hidden role="status" aria-live="polite"></div>
+    <div class="mobile-panel">
+        <div class="mobile-step-head"><span>Consultar artigo</span></div>
+        <form class="mobile-search" id="employee-stock-search">
+            <input id="employee-stock-query" class="form-control" type="search" autocomplete="off" inputmode="search" placeholder="Código ou código de barras" aria-label="Código ou código de barras">
+            <button class="btn btn-primary" type="submit">Pesquisar</button>
+        </form>
+        <button class="btn btn-default" type="button" id="employee-stock-open-camera" style="margin-top:8px">Ler código com a câmara</button>
+        <div class="mobile-camera" id="employee-stock-camera">
+            <video id="employee-stock-video" playsinline muted></video>
+            <div class="mobile-camera-actions">
+                <button class="btn btn-default" type="button" id="employee-stock-stop-camera">Fechar câmara</button>
+                <span class="mobile-muted" id="employee-stock-camera-status" aria-live="polite"></span>
+            </div>
+        </div>
+    </div>
+    <div class="mobile-panel">
+        <div class="mobile-result-head"><h2 id="employee-stock-result-title">Resultado</h2><span class="mobile-muted" id="employee-stock-status">Pronto</span></div>
+        <div class="mobile-grid mobile-detail-grid" id="employee-stock-results"><div class="mobile-empty">Pesquise um artigo para ver o stock disponível.</div></div>
+    </div>
+    <script>
+    (() => {
+        const $ = (id) => document.getElementById(id);
+        const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"}[c]));
+        const num = (value) => Number(value || 0).toLocaleString(undefined, {maximumFractionDigits: 2});
+        const state = {scanning: false, stream: null, reader: null, controls: null, busy: false};
+        const setStatus = (message, error = false) => { $("employee-stock-status").textContent = message; const box = $("employee-stock-feedback"); box.textContent = message; box.className = `mobile-feedback${error ? " error" : ""}`; box.hidden = !error; };
+        const stopCamera = () => { state.scanning = false; state.controls?.stop?.(); state.controls = null; state.reader?.reset?.(); state.reader = null; state.stream?.getTracks?.().forEach((track) => track.stop()); state.stream = null; $("employee-stock-video").srcObject = null; $("employee-stock-camera").style.display = "none"; };
+        async function call(barcode) {
+            const query = new URLSearchParams({barcode});
+            const response = await fetch(`/api/method/solua_home.api.mobile.lookup_employee_stock?${query}`, {credentials: "same-origin", headers: {Accept: "application/json"}});
+            const payload = await response.json().catch(() => ({}));
+            if (!response.ok || payload.exc) throw new Error("Não foi possível consultar o stock.");
+            return payload.message || {};
+        }
+        function render(data, query) {
+            const rows = data.variants || [];
+            $("employee-stock-result-title").textContent = rows.length ? `Resultados para ${query}` : "Sem resultados";
+            $("employee-stock-results").innerHTML = rows.length ? rows.map((row) => `<article class="mobile-card"><div class="mobile-card-body">${row.image ? `<img src="${esc(row.image)}" alt="" loading="lazy">` : ""}<div class="mobile-card-title">${esc(row.item_name || row.item_code)}</div><div class="mobile-card-line"><span class="mobile-card-label">Código</span><span>${esc(row.item_code)}</span></div><div class="mobile-card-line"><span class="mobile-card-label">Stock disponível</span><strong>${num(row.available_qty)} ${esc(row.uom)}</strong></div></div></article>`).join("") : '<div class="mobile-empty">Não foi encontrado nenhum artigo.</div>';
+        }
+        async function lookup(value, keepCamera = false) {
+            const barcode = String(value || "").trim();
+            if (!barcode || state.busy) return;
+            state.busy = true; setStatus("A consultar…");
+            if (!keepCamera) stopCamera();
+            try { const data = await call(barcode); render(data, barcode); setStatus(data.variants?.length ? "Consulta concluída" : "Sem resultados"); if (keepCamera) $("employee-stock-query").value = ""; }
+            catch (error) { setStatus(error.message || "Não foi possível consultar o stock.", true); }
+            finally { window.setTimeout(() => { state.busy = false; }, 500); }
+        }
+        async function openCamera() {
+            if (!navigator.mediaDevices?.getUserMedia) return setStatus("Este navegador não suporta a câmara.", true);
+            try {
+                const video = $("employee-stock-video"); $("employee-stock-camera").style.display = "block"; state.scanning = true;
+                const constraints = {video: {facingMode: {ideal: "environment"}, width: {ideal: 1280}, height: {ideal: 720}}, audio: false};
+                if (window.BarcodeDetector) {
+                    const detector = new BarcodeDetector(); state.stream = await navigator.mediaDevices.getUserMedia(constraints); video.srcObject = state.stream; $("employee-stock-camera-status").textContent = "Aponte para o código…"; await video.play();
+                    const detect = async () => { if (!state.scanning) return; try { const codes = await detector.detect(video); if (codes[0]?.rawValue) await lookup(codes[0].rawValue, true); } catch (_) {} requestAnimationFrame(detect); }; requestAnimationFrame(detect); return;
+                }
+                if (window.ZXingBrowser?.BrowserMultiFormatReader) { state.reader = new window.ZXingBrowser.BrowserMultiFormatReader(); $("employee-stock-camera-status").textContent = "A iniciar a câmara…"; state.controls = await state.reader.decodeFromConstraints(constraints, video, (result) => lookup(result?.getText?.(), true)); state.stream = video.srcObject; return; }
+                state.stream = await navigator.mediaDevices.getUserMedia(constraints); video.srcObject = state.stream; await video.play(); $("employee-stock-camera-status").textContent = "A câmara está aberta; introduza o código manualmente.";
+            } catch (_) { stopCamera(); setStatus("Não foi possível abrir a câmara. Verifique a permissão ou introduza o código manualmente.", true); }
+        }
+        $("employee-stock-search").addEventListener("submit", (event) => { event.preventDefault(); lookup($("employee-stock-query").value); });
+        $("employee-stock-open-camera").addEventListener("click", openCamera); $("employee-stock-stop-camera").addEventListener("click", stopCamera);
+        $("employee-stock-logout")?.addEventListener("submit", async (event) => { event.preventDefault(); try { await fetch(event.currentTarget.action, {method: "POST", credentials: "same-origin", headers: {"X-Frappe-CSRF-Token": "{{ csrf_token }}"}}); } finally { window.location.href = "/stock"; } });
+    })();
+    </script>
+    {% endif %}
+    {% elif not mobile_admin and not mobile_order_entry %}
     <div class="mobile-panel mobile-login">
         <h1>{% if mobile_order_entry %}Nova Encomenda{% elif desktop_delivery %}{{ _("送货中心") }}{% else %}{{ _("管理员移动台") }}{% endif %}</h1>
         {% if frappe.session.user == "Guest" %}
@@ -445,7 +532,8 @@
 
     <div class="mobile-panel" id="mobile-product-panel">
         <div class="mobile-step-head"><span id="mobile-product-step">{% if mobile_order or mobile_sales %}3. 添加商品{% else %}库存查询{% endif %}</span>{% if mobile_order or mobile_sales or mobile_stock %}<span class="mobile-view-toggle" id="mobile-product-view-toggle"><button type="button" data-mobile-product-view="detail">{% if mobile_order or mobile_sales %}单列详情{% else %}单列{% endif %}</button><button type="button" data-mobile-product-view="order">{% if mobile_order or mobile_sales %}双列下单{% else %}双列{% endif %}</button></span>{% else %}<span class="mobile-muted">可扫码、精确搜索变体货号或输入名称</span>{% endif %}</div>
-        {% if mobile_order or mobile_sales %}<label class="mobile-stock-filter"><input id="mobile-stock-only" type="checkbox">只显示有库存的商品</label>{% endif %}
+        {% if mobile_order or mobile_sales or mobile_stock %}<label class="mobile-stock-filter"><input id="mobile-stock-only" type="checkbox">只显示有库存的商品</label>{% endif %}
+        {% if mobile_stock %}<label class="mobile-group-filter">商品分组<select id="mobile-item-group-filter" class="form-control" aria-label="商品分组"><option value="">全部商品</option><option value="窗帘">窗帘</option><option value="窗帘杆">窗帘杆</option><option value="地板革">地革</option></select></label>{% endif %}
         <form class="mobile-search" id="mobile-search">
             <div class="mobile-query-wrap">
                 <input id="mobile-query" class="form-control" type="search" inputmode="text" autocomplete="off" autofocus
@@ -1211,14 +1299,18 @@ function soluaDeliveryMapRoutes(addresses, origin = "", returnToOrigin = false) 
 {% if mobile_admin and (mobile_stock or mobile_sales or mobile_order) %}
 <script>
 (() => {
-    const orderMode = ["order", "sales"].includes(new URLSearchParams(window.location.search).get("view"));
+    const view = new URLSearchParams(window.location.search).get("view");
+    const orderMode = ["order", "sales"].includes(view);
+    const stockMode = view === "stock";
     const productViewStorageKey = orderMode ? "solua-mobile-product-view" : "solua-mobile-stock-product-view";
+    const stockFilterStorageKey = orderMode ? "solua-mobile-sales-stock-only-v1" : "solua-mobile-stock-only-v1";
+    const groupFilterStorageKey = "solua-mobile-stock-item-group-v1";
     const salesDraftStorageKey = "solua-mobile-sales-draft-v1";
-    const state = { company: "", warehouse: "", currency: "MZN", scanning: false, stream: null, cameraReader: null, cameraControls: null, cameraBusy: false, selected: "", suggestionTimer: 0, suggestionRequest: 0, customerTimer: 0, customerRequest: 0, customer: "", address: "", cart: [], orderName: "", submitted: false, orderBusy: false, draftSaveTimer: 0, productView: localStorage.getItem(productViewStorageKey) || (orderMode ? "order" : "detail"), stockOnly: orderMode && localStorage.getItem("solua-mobile-sales-stock-only-v1") === "1", lastLookupData: null };
+    const state = { company: "", warehouse: "", currency: "MZN", scanning: false, stream: null, cameraReader: null, cameraControls: null, cameraBusy: false, selected: "", suggestionTimer: 0, suggestionRequest: 0, customerTimer: 0, customerRequest: 0, customer: "", address: "", cart: [], orderName: "", submitted: false, orderBusy: false, draftSaveTimer: 0, productView: localStorage.getItem(productViewStorageKey) || (orderMode ? "order" : "detail"), stockOnly: (orderMode || stockMode) && localStorage.getItem(stockFilterStorageKey) === "1", productGroup: stockMode ? localStorage.getItem(groupFilterStorageKey) || "" : "", lastLookupData: null };
     const $ = (id) => document.getElementById(id);
     const t = {
         loading: "{{ _('加载中…') }}", ready: "{{ _('请输入条码、货号或名称') }}", searching: "{{ _('查询中…') }}",
-        noData: "{{ _('没有找到可用的颜色变体') }}", noStockData: "{{ _('没有可用库存的商品') }}", scanUnsupported: "{{ _('当前浏览器不支持自动扫码，请在上方手动输入条码、货号或名称') }}",
+        noData: "{{ _('没有找到可用的颜色变体') }}", noStockData: "{{ _('没有可用库存的商品') }}", noGroupData: "{{ _('该分组没有匹配商品') }}", scanUnsupported: "{{ _('当前浏览器不支持自动扫码，请在上方手动输入条码、货号或名称') }}",
         cameraFailed: "{{ _('摄像头无法打开，请检查权限；也可以在上方手动输入条码、货号或名称') }}", selected: "{{ _('已选择') }}",
         noPermission: "{{ _('没有读取商品数据的权限') }}", error: "{{ _('请求失败，请稍后重试') }}", customerFirst: "{{ _('请先选择客户') }}", saved: "{{ _('草稿已保存') }}", submitted: "{{ _('订单已提交') }}"
     };
@@ -1300,7 +1392,8 @@ function soluaDeliveryMapRoutes(addresses, origin = "", returnToOrigin = false) 
         const templates = data.templates || [];
         const template = templates[0]?.template || {};
         const allVariants = data.variants || [];
-        const variants = state.stockOnly ? allVariants.filter((row) => Number(row.available_sales_qty ?? row.available_qty ?? 0) > 0) : allVariants;
+        const groupedVariants = state.productGroup ? allVariants.filter((row) => row.item_group === state.productGroup) : allVariants;
+        const variants = state.stockOnly ? groupedVariants.filter((row) => Number(row.available_sales_qty ?? row.available_qty ?? 0) > 0) : groupedVariants;
         $("mobile-results").hidden = false;
         $("mobile-result-title").textContent = data.title || template.item_name || template.item_code || "";
         $("mobile-result-meta").textContent = variants.length ? `${variants.length} 项` : "";
@@ -1319,7 +1412,7 @@ function soluaDeliveryMapRoutes(addresses, origin = "", returnToOrigin = false) 
                         <button class="btn btn-primary" type="button" data-add-code="${esc(row.item_code)}" aria-label="加入购物车" title="加入购物车"><svg class="mobile-cart-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="20" r="1"></circle><circle cx="19" cy="20" r="1"></circle><path d="M3 4h2l2.4 11.2a2 2 0 0 0 2 1.6h7.8a2 2 0 0 0 2-1.6L21 8H6"></path></svg></button>
                     </div>` : ""}
                 </div>
-            </article>`).join("") : `<div class="mobile-empty">${esc(state.stockOnly && allVariants.length ? t.noStockData : t.noData)}</div>`;
+            </article>`).join("") : `<div class="mobile-empty">${esc(state.productGroup && allVariants.length && !groupedVariants.length ? t.noGroupData : state.stockOnly && groupedVariants.length ? t.noStockData : t.noData)}</div>`;
         $("mobile-grid").querySelectorAll("[data-image-code]").forEach((node) => node.addEventListener("click", () => {
             openImage(node.dataset.imageUrl, node.dataset.imageCode);
         }));
@@ -1612,7 +1705,8 @@ function soluaDeliveryMapRoutes(addresses, origin = "", returnToOrigin = false) 
 
     async function lookup(value, options = {}) {
         const barcode = String(value || "").trim();
-        if (!barcode) return;
+        const group = stockMode ? state.productGroup : "";
+        if (!barcode && !group) return;
         if (orderMode && !state.customer) return setStatus(t.customerFirst);
         window.soluaMobileOpenDetails("mobile-new-sales-order");
         ++state.suggestionRequest;
@@ -1623,14 +1717,14 @@ function soluaDeliveryMapRoutes(addresses, origin = "", returnToOrigin = false) 
         state.lastLookupData = null;
         setStatus(t.searching);
         try {
-            const data = await call("solua_home.api.mobile.lookup", { barcode, warehouse: $("mobile-warehouse").value.trim(), customer: state.customer });
+            const data = await call("solua_home.api.mobile.lookup", { barcode, warehouse: $("mobile-warehouse").value.trim(), customer: state.customer, item_group: group });
             if (data.state === "no_permission") throw new Error(t.noPermission);
             if (data.state !== "ok" || !(data.variants || []).length) {
                 $("mobile-results").hidden = false;
                 $("mobile-grid").innerHTML = `<div class="mobile-empty">${esc(t.noData)}</div>`;
                 $("mobile-result-title").textContent = "";
                 $("mobile-result-meta").textContent = "";
-                setStatus(t.noData);
+                setStatus(!barcode && group ? t.noGroupData : t.noData);
                 return;
             }
             state.lastLookupData = data;
@@ -1732,18 +1826,29 @@ function soluaDeliveryMapRoutes(addresses, origin = "", returnToOrigin = false) 
     $("mobile-submit-order").addEventListener("click", () => saveOrder(true));
     $("mobile-restore-draft")?.addEventListener("click", restoreDraft);
     $("mobile-discard-draft")?.addEventListener("click", () => { clearSavedDraft(); setStatus("已清空未完成的开单草稿"); });
+    document.querySelectorAll("[data-mobile-product-view]").forEach((button) => button.addEventListener("click", () => applyProductView(button.dataset.mobileProductView)));
     if ($("mobile-stock-only")) {
         $("mobile-stock-only").checked = state.stockOnly;
         $("mobile-stock-only").addEventListener("change", () => {
             state.stockOnly = $("mobile-stock-only").checked;
-            localStorage.setItem("solua-mobile-sales-stock-only-v1", state.stockOnly ? "1" : "0");
+            localStorage.setItem(stockFilterStorageKey, state.stockOnly ? "1" : "0");
             if (state.lastLookupData) {
                 const visibleCount = render(state.lastLookupData);
                 setStatus(visibleCount ? t.ready : t.noStockData);
             }
         });
     }
-    document.querySelectorAll("[data-mobile-product-view]").forEach((button) => button.addEventListener("click", () => applyProductView(button.dataset.mobileProductView)));
+    if ($("mobile-item-group-filter")) {
+        $("mobile-item-group-filter").value = state.productGroup;
+        $("mobile-item-group-filter").addEventListener("change", () => {
+            state.productGroup = $("mobile-item-group-filter").value;
+            localStorage.setItem(groupFilterStorageKey, state.productGroup);
+            if (state.lastLookupData) {
+                const visibleCount = render(state.lastLookupData);
+                setStatus(visibleCount ? t.ready : t.noGroupData);
+            }
+        });
+    }
     document.addEventListener("click", (event) => {
         if (!event.target.closest(".mobile-query-wrap")) hideSuggestions();
         if (!event.target.closest(".mobile-customer-wrap")) hideCustomerSuggestions();

@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+body { margin: 0; font: 10pt/1.35 "WenQuanYi Zen Hei", sans-serif; color: #25313a; }
+table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.brand { margin-bottom: 4mm; }
+.brand td { width: 32mm; height: 20mm; padding: 0; }
+.brand .title { width: auto; text-align: center; }
+.brand img { max-width: 32mm; max-height: 20mm; }
+h1 { font-size: 18pt; margin: 0; color: #99732c; }
+h2 { font-size: 11pt; margin: 5mm 0 2mm; color: #99732c; }
+.parties { margin-bottom: 4mm; }
+.parties td { border: 1px solid #aeb8be; padding: 2mm 2.5mm; vertical-align: top; }
+.caption { font-size: 9pt; color: #52606a; }
+.summary, .balance { background: #f5f1e9; border: 1px solid #d8c49b; }
+.summary td, .balance td { padding: 2.5mm; }
+.summary td { white-space: nowrap; }
+.key { font-size: 13pt; color: #99732c; }
+.items th, .items td { padding: 1.5mm; border-bottom: 1px solid #d5dce0; }
+.items thead { display: table-header-group; }
+.items th, .items tfoot td { background: #f5f1e9; border-color: #d8c49b; }
+.items tbody tr { page-break-inside: avoid; }
+.center { text-align: center; }
+.right { text-align: right; white-space: nowrap; }
+.voucher { word-wrap: break-word; }
+.statement-end { margin-top: 4mm; page-break-inside: avoid; }
+</style>
+</head>
+<body>
+<table class="brand"><tr>
+<td>{% if logo %}<img src="{{ logo | e }}" alt="Solua Home">{% endif %}</td>
+<td class="title"><h1>{{ title }}</h1></td><td></td>
+</tr></table>
+<table class="parties">
+<tr>
+<td><span class="caption">公司</span><br>{{ company | e }}{% if tax_id %}<br><span class="caption">NUIT &nbsp;{{ tax_id | e }}</span>{% endif %}</td>
+<td><span class="caption">客户</span><br>{{ customer | e }}<br><span class="caption">币种 &nbsp;{{ currency | e }}</span></td>
+</tr>
+<tr>
+<td><span class="caption">对账期间</span><br>{{ start }} 至 {{ end }}</td>
+<td><span class="caption">结账日期</span><br>{{ end }}</td>
+</tr>
+</table>
+<table class="summary"><tr>
+<td>期初余额</td><td class="right key">{{ "{:,.2f}".format(opening) }}</td>
+<td>本期应收增加</td><td class="right key">{{ "{:,.2f}".format(debit) }}</td>
+<td>本期应收减少</td><td class="right key">{{ "{:,.2f}".format(credit) }}</td>
+</tr></table>
+<h2>本期往来明细</h2>
+<table class="items">
+<colgroup>
+<col style="width: 14%"><col style="width: 14%"><col style="width: 24%">
+<col style="width: 15%"><col style="width: 15%"><col style="width: 18%">
+</colgroup>
+<thead><tr>{% for column in columns %}<th>{{ column }}</th>{% endfor %}</tr></thead>
+<tbody>
+{% for day, kind, reference, dr, cr, remaining in rows %}
+<tr>
+<td class="center">{{ day }}</td><td class="center">{{ kind | e }}</td><td class="voucher">{{ reference | e }}</td>
+<td class="right">{{ "{:,.2f}".format(dr) }}</td><td class="right">{{ "{:,.2f}".format(cr) }}</td><td class="right">{{ "{:,.2f}".format(remaining) }}</td>
+</tr>
+{% else %}
+<tr><td colspan="6" class="center">本期无往来记录</td></tr>
+{% endfor %}
+</tbody>
+</table>
+<div class="statement-end">
+<table class="items">
+<colgroup>
+<col style="width: 14%"><col style="width: 14%"><col style="width: 24%">
+<col style="width: 15%"><col style="width: 15%"><col style="width: 18%">
+</colgroup>
+<tfoot><tr>
+<td></td><td></td><td>本期合计</td>
+<td class="right">{{ "{:,.2f}".format(debit) }}</td><td class="right">{{ "{:,.2f}".format(credit) }}</td><td class="right">{{ "{:,.2f}".format(closing) }}</td>
+</tr></tfoot>
+</table>
+<table class="balance" style="margin-top: 3mm"><tr>
+<td>期末余额 &nbsp;{{ currency | e }}</td><td class="right key">{{ "{:,.2f}".format(closing) }}</td>
+</tr></table>
+</div>
+</body>
+</html>

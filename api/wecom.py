@@ -6,6 +6,8 @@ from urllib.parse import parse_qs, urlparse
 import frappe
 from frappe import _
 
+from solua_home.printing.wecom_pdf_font import _pdf_item_header, fit_text_to_print_layout
+
 
 def _response_json(response, action):
     try:
@@ -28,8 +30,21 @@ def _webhook_config():
     return webhook_url, key
 
 
-def _send_file(webhook_url, key, filename, content, content_type):
+def _send_file(webhook_url, key, filename, content, content_type, *, scale_pdf=True):
     import requests
+
+    if scale_pdf and content_type == "application/pdf":
+        from io import BytesIO
+
+        from pypdf import PdfWriter
+
+        writer = PdfWriter(clone_from=BytesIO(content))
+        for page in writer.pages:
+            # Scale the sheet and its contents together to preserve line breaks and margins.
+            page.scale_by(11.4 / 7.8)
+        output = BytesIO()
+        writer.write(output)
+        content = output.getvalue()
 
     upload = requests.post(
         "https://qyapi.weixin.qq.com/cgi-bin/webhook/upload_media",
@@ -127,17 +142,84 @@ def apply_customer_print_preference(doc, method=None):
     doc.custom_print_merge_order_code = 0 if preference == "不合并货号" else 1
 
 
-def enqueue_sales_order_submit_send(doc, method=None):
+def _sales_order_export_values(doc):
+    header_fields = {
+        "customer", "customer_name", "company", "transaction_date", "delivery_date", "po_no", "po_date",
+        "customer_address", "shipping_address_name", "address_display", "shipping_address", "contact_person",
+        "contact_display", "contact_mobile", "currency", "grand_total", "net_total", "discount_amount",
+        "payment_terms_template", "terms",
+    }
+    header_fields.update(
+        field.fieldname for field in doc.meta.fields
+        if field.allow_on_submit and field.fieldtype not in ("Table", "Table MultiSelect")
+        and not field.fieldname.startswith("custom_wecom_")
+    )
+    row_fields = (
+        "item_code", "item_name", "description", "qty", "uom", "conversion_factor", "warehouse",
+        "delivery_date", "rate", "amount", "additional_notes", "pos_additional_notes", "custom_additional_notes",
+    )
+    return (
+        {field: doc.get(field) for field in header_fields},
+        [tuple(row.get(field) for field in row_fields) for row in doc.get("items", [])],
+    )
+
+
+def enqueue_sales_order_update_send(doc, method=None, previous=None):
+    # The Update Items override writes notes after the parent save.
+    if previous is None:
+        if frappe.flags.get("_solua_stock_previous_doc"):
+            return
+        previous = doc.get_doc_before_save()
+    if previous is not None and _sales_order_export_values(doc) == _sales_order_export_values(previous):
+        return
+    enqueue_sales_order_submit_send(doc, updated=True)
+
+
+_SALES_ORDER_AUTO_SEND_KEY = "solua_wecom_sales_order_auto_send"
+
+
+def _sales_order_auto_send_enabled():
+    value = frappe.db.get_value(
+        "DefaultValue", {"parent": "__default", "defkey": _SALES_ORDER_AUTO_SEND_KEY}, "defvalue"
+    )
+    return value != "0"
+
+
+@frappe.whitelist()
+def get_sales_order_auto_send():
+    frappe.only_for("System Manager")
+    return _sales_order_auto_send_enabled()
+
+
+@frappe.whitelist(methods=["POST"])
+def set_sales_order_auto_send(enabled):
+    from frappe.defaults import set_global_default
+
+    frappe.only_for("System Manager")
+    value = str(enabled)
+    if value not in ("0", "1"):
+        frappe.throw(_("自动发送设置无效"))
+    set_global_default(_SALES_ORDER_AUTO_SEND_KEY, value)
+    return value == "1"
+
+
+def enqueue_sales_order_submit_send(doc, method=None, *, updated=False):
     """Queue both customer files after a Sales Order transaction commits."""
     if doc.doctype != "Sales Order" or int(doc.docstatus or 0) != 1:
         return
+    if updated and not _sales_order_auto_send_enabled():
+        return
+    job_id = f"wecom-sales-order-submit:{doc.name}"
+    if updated:
+        job_id = f"wecom-sales-order-update:{doc.name}:{doc.modified}"
     frappe.enqueue(
         "solua_home.api.wecom.send_submitted_sales_order_to_wechat",
         queue="short",
         enqueue_after_commit=True,
-        job_id=f"wecom-sales-order-submit:{doc.name}",
+        job_id=job_id,
         deduplicate=True,
         sales_order=doc.name,
+        updated=updated,
     )
 
 
@@ -155,13 +237,13 @@ def _set_sales_order_wecom_status(name, status, error="", sent_at=None):
     frappe.db.commit()
 
 
-def _send_with_retries(sender, name):
+def _send_with_retries(sender, doc, filename):
     import time
 
     last_error = None
     for attempt in range(3):
         try:
-            return sender(name)
+            return sender(doc, filename)
         except Exception as error:
             last_error = error
             if attempt < 2:
@@ -169,25 +251,33 @@ def _send_with_retries(sender, name):
     raise last_error
 
 
-def send_submitted_sales_order_to_wechat(sales_order):
-    """Send submitted Sales Order PDF and XLSX without affecting order submission."""
-    doc = frappe.get_doc("Sales Order", sales_order)
-    if int(doc.docstatus or 0) != 1:
-        return {"status": "skipped", "reason": "not submitted"}
-    if doc.get("custom_wecom_send_status") == "已发送":
-        return {"status": "already sent"}
+def send_submitted_sales_order_to_wechat(sales_order, updated=False):
+    """Send a PDF and XLSX from the same saved order version."""
+    from frappe.utils.synchronization import filelock
+    from solua_home.api.export import _sales_order_customer_pdf_filename
 
+    with filelock(f"wecom-sales-order:{sales_order}", timeout=120):
+        if updated and not _sales_order_auto_send_enabled():
+            return {"status": "skipped", "reason": "auto send disabled"}
+        doc = frappe.get_doc("Sales Order", sales_order)
+        if not updated and doc.get("custom_wecom_send_status") == "已发送":
+            return {"status": "already sent"}
+        if int(doc.docstatus or 0) != 1:
+            return {"status": "skipped", "reason": "not submitted"}
+        doc.check_permission("read")
+        stem = _sales_order_customer_pdf_filename(doc, for_wecom=True)[:-4]
+        if updated:
+            from solua_home.printing.wholesale import _collect
+
+            # Refresh the print snapshot in memory, including notes that were cleared.
+            doc.custom_wholesale_snapshot = frappe.as_json(_collect(doc, use_snapshot=False))
+        return _send_sales_order_files(doc, stem)
+
+
+def _send_sales_order_files(doc, stem):
+    sales_order = doc.name
     _set_sales_order_wecom_status(sales_order, "发送中")
-    results = {}
-    errors = []
-    for label, sender in (
-        ("PDF", send_sales_order_customer_pdf_to_wechat),
-        ("XLSX", send_sales_order_customer_xlsx_to_wechat),
-    ):
-        try:
-            results[label] = _send_with_retries(sender, sales_order)
-        except Exception as error:
-            errors.append(f"{label}: {error}")
+    results, errors = _deliver_sales_order_files(doc, stem, retry=True)
 
     if errors:
         status = "部分成功" if results else "失败"
@@ -200,71 +290,273 @@ def send_submitted_sales_order_to_wechat(sales_order):
     return {"status": "sent", "results": results}
 
 
+def _deliver_sales_order_files(doc, stem, *, retry=False):
+    results = {}
+    errors = []
+    for label, sender in (("PDF", _send_sales_order_pdf), ("XLSX", _send_sales_order_xlsx)):
+        filename = f"{stem}.{label.lower()}"
+        try:
+            results[label] = _send_with_retries(sender, doc, filename) if retry else sender(doc, filename)
+        except Exception as error:
+            if not retry:
+                # Transport exceptions can contain the private webhook URL.
+                error = type(error).__name__
+            errors.append(f"{label}: {error}")
+    return results, errors
+
+
+@frappe.whitelist(methods=["POST"])
+def send_sales_order_customer_files_to_wechat(name):
+    from solua_home.api.export import _sales_order_customer_pdf_filename, get_export_document
+
+    doc = get_export_document("Sales Order", name)
+    results, errors = _deliver_sales_order_files(doc, _sales_order_customer_pdf_filename(doc, for_wecom=True)[:-4])
+    if errors:
+        frappe.log_error(", ".join(errors), f"Manual Sales Order WeCom send failed: {doc.name}")
+    return {"results": results, "failed": [label for label in ("PDF", "XLSX") if label not in results]}
+
+
 @frappe.whitelist()
 def send_sales_order_customer_pdf_to_wechat(name):
+    from solua_home.api.export import _sales_order_customer_pdf_filename, get_export_document
+
+    doc = get_export_document("Sales Order", name)
+    return _send_sales_order_pdf(doc, _sales_order_customer_pdf_filename(doc, for_wecom=True))
+
+
+def _without_latin_accents(filename):
+    from unicodedata import combining, name, normalize
+
+    characters = []
+    for character in filename:
+        if name(character, "").startswith("LATIN "):
+            character = "".join(part for part in normalize("NFD", character) if not combining(part))
+        characters.append(character)
+    return "".join(characters)
+
+
+def _send_sales_order_pdf(doc, filename):
     webhook_url, key = _webhook_config()
 
     from solua_home.api.a4_designer import _active_print_format
-    from solua_home.api.export import (
-        _render_document_pdf,
-        _sales_order_customer_pdf_filename,
-        get_export_document,
-    )
-
-    doc = get_export_document("Sales Order", name)
+    from solua_home.api.export import _render_document_pdf
     print_format = _active_print_format("Sales Order")
     if not print_format:
         frappe.throw("销售订单没有可用的打印格式")
     merge_customer = bool(int(doc.get("custom_print_merge_order_code") or 0))
     pdf = _render_document_pdf(doc, print_format, merge_customer=merge_customer)
-    filename = _sales_order_customer_pdf_filename(doc)
-    return _send_file(webhook_url, key, filename, pdf, "application/pdf")
+    return _send_file(webhook_url, key, _without_latin_accents(filename), pdf, "application/pdf")
 
 
 @frappe.whitelist()
 def send_sales_order_customer_xlsx_to_wechat(name):
-    webhook_url, key = _webhook_config()
-    from solua_home.api.export import (
-        _customer_sales_order_table,
-        _sales_order_customer_pdf_filename,
-        _xlsx_bytes,
-        get_export_document,
-    )
+    from solua_home.api.export import _sales_order_customer_pdf_filename, get_export_document
 
     doc = get_export_document("Sales Order", name)
-    filename = f"{_sales_order_customer_pdf_filename(doc)[:-4]}.xlsx"
+    return _send_sales_order_xlsx(doc, f"{_sales_order_customer_pdf_filename(doc, for_wecom=True)[:-4]}.xlsx")
+
+
+def _send_sales_order_xlsx(doc, filename):
+    webhook_url, key = _webhook_config()
+    from solua_home.api.export import _customer_sales_order_table, _xlsx_bytes
     merge_customer = bool(int(doc.get("custom_print_merge_order_code") or 0))
     xlsx = _xlsx_bytes(_customer_sales_order_table(doc, merge_customer=merge_customer), "客户表格", wrap_columns=(3,))
     return _send_file(
         webhook_url,
         key,
-        filename,
+        _without_latin_accents(filename),
         xlsx,
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
     )
 
+
+
+@frappe.whitelist(methods=["POST"])
+def send_customer_statement_to_wechat(
+    customer, company, month=None, start_month=None, end_month=None
+):
+    """Send the customer statement PDF and Excel to the configured WeCom group."""
+    from solua_home.api.customer_statement import (
+        as_pdf,
+        as_xlsx,
+        build_statement,
+        statement_filename,
+    )
+
+    statement = build_statement(customer, company, month, start_month, end_month)
+    webhook_url, key = _webhook_config()
+    logo_url = frappe.get_cached_value("Company", company, "company_logo")
+    files = [
+        ("PDF", statement_filename(statement["customer"], statement["end"], "pdf"),
+         as_pdf(statement, logo_url), "application/pdf"),
+        ("XLSX", statement_filename(statement["customer"], statement["end"], "xlsx"),
+         as_xlsx(statement), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+    ]
+    results, failed = {}, []
+    for label, filename, content, content_type in files:
+        try:
+            results[label] = _send_file(
+                webhook_url, key, filename, content, content_type, scale_pdf=False
+            )
+        except Exception as error:
+            failed.append(label)
+            frappe.log_error(
+                f"{label}: {type(error).__name__}",
+                f"Customer statement WeCom send failed: {customer}",
+            )
+    if failed and not results:
+        frappe.throw("对账单发送失败，请稍后重试")
+    return {"results": results, "failed": failed}
 
 @frappe.whitelist()
 def send_document_pdf_to_wechat(doctype, name):
     """Send a Delivery Note, Pick List, or Sales Invoice PDF to the group bot."""
     if doctype not in ("Delivery Note", "Pick List", "Sales Invoice"):
         frappe.throw("只支持发送交货单、拣货单和销售发票")
+    from solua_home.api.export import get_export_document
+
+    return _send_document_pdf(get_export_document(doctype, name))
+
+
+def _send_document_pdf(doc):
     webhook_url, key = _webhook_config()
 
     from solua_home.api.a4_designer import _active_print_format
-    from solua_home.api.export import _render_document_pdf, get_export_document
 
-    doc = get_export_document(doctype, name)
+    doctype = doc.doctype
     print_format = _active_print_format(doctype)
     if not print_format:
         frappe.throw(f"{doctype}没有可用的打印格式")
-    pdf = _render_document_pdf(
-        doc,
-        print_format,
-        merge_customer=doctype == "Delivery Note",
-        doctype=doctype,
+    if doctype == "Pick List":
+        pdf = _render_wechat_pick_list_pdf(doc, print_format)
+    else:
+        pdf = _render_wechat_delivery_or_invoice_pdf(doc, print_format)
+    pdf = fit_text_to_print_layout(pdf, doctype)
+    return _send_file(webhook_url, key, f"{doc.name}.pdf", pdf, "application/pdf", scale_pdf=False)
+
+
+def _render_wechat_pick_list_pdf(doc, print_format):
+    from io import BytesIO
+
+    import pdfplumber
+    from frappe.utils.pdf import get_pdf
+    from solua_home.api.export import _render_document_html, _solua_pdf_options
+
+    html = _render_document_html(doc, print_format)
+    options = _solua_pdf_options(doc.doctype, print_format)
+    original = get_pdf(html, dict(options), smart_shrinking=True)
+    browser_font = re.search(r"--solua-font-size\s*:\s*(\d+)pt\s*;", html)
+    if not browser_font:
+        return original
+
+    with pdfplumber.open(BytesIO(original)) as pdf:
+        columns = _pdf_item_header(pdf.pages[0], 5)
+        if not columns:
+            return original
+        original_words = {word["text"] for page in pdf.pages for word in page.extract_words()}
+
+    # Keep the widths calculated for this document before enlarging its item text.
+    width = columns[-1]["x1"] - columns[0]["x0"]
+    css = ".print-format table.items{table-layout:fixed!important}"
+    for index, column in enumerate(columns, start=1):
+        css += (
+            f".print-format table.items thead th:nth-child({index})"
+            f"{{width:{100 * column['width'] / width:.6f}%!important;"
+            "min-width:0!important;box-sizing:border-box!important}"
+        )
+    font_size = int(browser_font.group(1)) / 0.8
+    css += (
+        ".print-format table.items tbody td:nth-child(3),"
+        f".print-format table.items tbody td:nth-child(5){{font-size:{font_size:g}pt!important}}"
     )
-    return _send_file(webhook_url, key, f"{name}.pdf", pdf, "application/pdf")
+    enlarged = get_pdf(html.replace("</head>", f"<style>{css}</style></head>", 1), options, smart_shrinking=True)
+
+    with pdfplumber.open(BytesIO(enlarged)) as pdf:
+        resized_columns = _pdf_item_header(pdf.pages[0], 5)
+        if len(resized_columns) != len(columns) or any(
+            abs(old["x1"] - new["x1"]) > 1 for old, new in zip(columns, resized_columns)
+        ):
+            return original
+        enlarged_words = {word["text"] for page in pdf.pages for word in page.extract_words()}
+        item_codes = {row.item_code for row in doc.get("locations", [])}
+        if (original_words & item_codes) - enlarged_words:
+            return original
+        if any(char["x1"] > page.width or char["x0"] < 0 for page in pdf.pages for char in page.chars):
+            return original
+    return enlarged
+
+
+def _pdf_numbered_words(pdf):
+    from collections import Counter
+
+    # The page number changes when a larger row moves to the next sheet.
+    return Counter(
+        word["text"]
+        for page in pdf.pages
+        for word in page.extract_words()
+        if word["bottom"] < page.height - 28 and any(char.isdigit() for char in word["text"])
+    )
+
+
+def _render_wechat_delivery_or_invoice_pdf(doc, print_format):
+    from io import BytesIO
+    from statistics import mode
+
+    import pdfplumber
+    from bs4 import BeautifulSoup
+    from frappe.utils.pdf import get_pdf
+    from solua_home.api.export import _render_document_html, _solua_pdf_options
+
+    delivery = doc.doctype == "Delivery Note"
+    html = _render_document_html(doc, print_format, merge_customer=delivery)
+    options = _solua_pdf_options(doc.doctype, print_format)
+    original = get_pdf(html, dict(options), smart_shrinking=True)
+    table = BeautifulSoup(html, "html.parser").select_one("table.items")
+    heading = table.select_one("thead tr:last-child") if table else None
+    if heading is None:
+        return original
+    column_count = len(heading.find_all("th", recursive=False))
+    with pdfplumber.open(BytesIO(original)) as pdf:
+        columns = _pdf_item_header(pdf.pages[0], column_count)
+        if not columns:
+            return original
+        original_words = _pdf_numbered_words(pdf)
+        right_margin = min(page.width - char["x1"] for page in pdf.pages for char in page.chars)
+        if delivery:
+            # The legacy 13px (9.75pt) cell font is shrunk differently for wider delivery notes.
+            browser_size = {8: 10.5, 9: 9, 10: 8}.get(column_count)
+            sizes = [round(char["size"], 2) for char in pdf.pages[0].chars if char["top"] > columns[0]["bottom"]]
+            if not browser_size or not sizes:
+                return original
+            font_size = browser_size * 9.75 / mode(sizes)
+            selector = ".print-format table.items tbody td.num"
+        else:
+            browser_font = re.search(r"\.print-format\s+\.items\s+td\s*\{\s*font-size\s*:\s*(\d+(?:\.\d+)?)pt", html)
+            if not browser_font:
+                return original
+            indices = [index for index, col in enumerate(table.select("colgroup col"), 1)
+                       if col.get("data-col") in ("sku", "qty", "rate", "amount")]
+            if not indices:
+                return original
+            font_size = float(browser_font.group(1)) / 0.8
+            selector = ",".join(f".print-format table.items tbody td:nth-child({index})" for index in indices)
+
+    css = f"{selector}{{font-size:{font_size:.3f}pt!important}}"
+    enlarged = get_pdf(html.replace("</head>", f"<style>{css}</style></head>", 1), options, smart_shrinking=True)
+    with pdfplumber.open(BytesIO(enlarged)) as pdf:
+        resized_columns = _pdf_item_header(pdf.pages[0], column_count)
+        if len(resized_columns) != len(columns) or any(
+            abs(old[edge] - new[edge]) > 1 for old, new in zip(columns, resized_columns) for edge in ("x0", "x1")
+        ):
+            return original
+        if original_words - _pdf_numbered_words(pdf):
+            return original
+        if any(
+            char["x1"] > page.width - max(0, right_margin - 1) or char["x0"] < 0
+            for page in pdf.pages for char in page.chars
+        ):
+            return original
+    return enlarged
 
 
 @frappe.whitelist()

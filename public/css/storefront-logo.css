@@ -1,0 +1,8 @@
+.site-header .brand {
+  background: transparent;
+}
+
+.site-header .brand img {
+  object-fit: contain;
+  object-position: center;
+}
