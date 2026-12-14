@@ -82,6 +82,27 @@
     .mobile-cart-icon { width: 21px; height: 21px; display: block; margin: 0 auto; }
     .mobile-detail-grid .mobile-card-actions { display: none; }
     .mobile-order-grid .mobile-card-actions button { min-height: 44px; white-space: normal; line-height: 1.15; overflow-wrap: anywhere; }
+    #mobile-product-panel .mobile-step-head { flex-wrap: wrap; }
+    #mobile-product-view-toggle { max-width: 100%; flex-wrap: wrap; }
+    #mobile-product-view-toggle button { min-height: 40px; }
+    #mobile-grid.mobile-compact { gap: 5px; grid-template-columns: repeat(var(--mobile-columns), minmax(0, 1fr)); }
+    #mobile-grid.mobile-compact .mobile-card { display: flex; flex-direction: column; min-width: 0; border-radius: 7px; }
+    #mobile-grid.mobile-compact img { height: auto; aspect-ratio: 1; object-fit: contain; }
+    #mobile-grid.mobile-compact .mobile-card-body { flex: 1; display: flex; flex-direction: column; padding: 5px; font-size: 13px; overflow-wrap: anywhere; }
+    #mobile-grid.mobile-compact .mobile-card-line { display: block; font-size: 12px; line-height: 1.35; margin-top: 5px; }
+    #mobile-grid.mobile-compact .mobile-card-label { display: block; font-size: 11px; white-space: normal; }
+    #mobile-grid.mobile-compact .mobile-card-line > :last-child { display: block; width: 100%; text-align: left; white-space: normal; }
+    #mobile-grid.mobile-compact .mobile-card-actions { grid-template-columns: minmax(0, 1fr); margin-top: auto; padding-top: 6px; }
+    #mobile-grid.mobile-compact .mobile-card-actions > * { width: 100%; min-height: 44px; padding: 3px; box-sizing: border-box; }
+    #mobile-grid.mobile-compact .mobile-card-qty { font-size: 16px; text-align: center; appearance: textfield; }
+    #mobile-grid.mobile-compact .mobile-card-qty::-webkit-inner-spin-button { appearance: none; }
+    #mobile-grid .mobile-empty { grid-column: 1 / -1; }
+    @media (max-width: 540px) {
+        #mobile-product-view-toggle { width: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+        #mobile-product-view-toggle button { padding: 4px 0; }
+        #mobile-product-panel .mobile-group-filter { display: flex; white-space: nowrap; margin: 8px 0; }
+        #mobile-results:has(.mobile-compact) { padding: 8px 4px; }
+    }
     .mobile-empty { padding: 20px 4px; color: var(--mobile-muted); text-align: center; }
     .mobile-cart-row { display: grid; grid-template-columns: 1fr auto; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--mobile-border); }
     .mobile-cart-row:last-child { border-bottom: 0; }
@@ -531,7 +552,7 @@
     </div>
 
     <div class="mobile-panel" id="mobile-product-panel">
-        <div class="mobile-step-head"><span id="mobile-product-step">{% if mobile_order or mobile_sales %}3. 添加商品{% else %}库存查询{% endif %}</span>{% if mobile_order or mobile_sales or mobile_stock %}<span class="mobile-view-toggle" id="mobile-product-view-toggle"><button type="button" data-mobile-product-view="detail">{% if mobile_order or mobile_sales %}单列详情{% else %}单列{% endif %}</button><button type="button" data-mobile-product-view="order">{% if mobile_order or mobile_sales %}双列下单{% else %}双列{% endif %}</button></span>{% else %}<span class="mobile-muted">可扫码、精确搜索变体货号或输入名称</span>{% endif %}</div>
+        <div class="mobile-step-head"><span id="mobile-product-step">{% if mobile_order or mobile_sales %}3. 添加商品{% else %}库存查询{% endif %}</span>{% if mobile_order or mobile_sales or mobile_stock %}<span class="mobile-view-toggle" id="mobile-product-view-toggle"><button type="button" data-mobile-product-view="detail">{% if mobile_order or mobile_sales %}单列详情{% else %}单列{% endif %}</button><button type="button" data-mobile-product-view="order">{% if mobile_order or mobile_sales %}双列下单{% else %}双列{% endif %}</button><button type="button" data-mobile-product-view="three">三列</button><button type="button" data-mobile-product-view="four">四列</button></span>{% else %}<span class="mobile-muted">可扫码、精确搜索变体货号或输入名称</span>{% endif %}</div>
         {% if mobile_order or mobile_sales or mobile_stock %}<label class="mobile-stock-filter"><input id="mobile-stock-only" type="checkbox">只显示有库存的商品</label>{% endif %}
         {% if mobile_stock %}<label class="mobile-group-filter">商品分组<select id="mobile-item-group-filter" class="form-control" aria-label="商品分组"><option value="">全部商品</option><option value="窗帘">窗帘</option><option value="窗帘杆">窗帘杆</option><option value="地板革">地革</option></select></label>{% endif %}
         <form class="mobile-search" id="mobile-search">
@@ -1445,10 +1466,17 @@ function soluaDeliveryMapRoutes(addresses, origin = "", returnToOrigin = false) 
     }
 
     function applyProductView(view) {
-        state.productView = view === "detail" ? "detail" : "order";
-        $("mobile-grid")?.classList.toggle("mobile-detail-grid", state.productView === "detail");
-        $("mobile-grid")?.classList.toggle("mobile-order-grid", state.productView === "order");
-        document.querySelectorAll("[data-mobile-product-view]").forEach((button) => button.classList.toggle("active", button.dataset.mobileProductView === state.productView));
+        state.productView = ["detail", "order", "three", "four"].includes(view) ? view : "order";
+        const grid = $("mobile-grid");
+        grid.classList.toggle("mobile-detail-grid", state.productView === "detail");
+        grid.classList.toggle("mobile-order-grid", state.productView === "order");
+        grid.classList.toggle("mobile-compact", ["three", "four"].includes(state.productView));
+        grid.style.setProperty("--mobile-columns", state.productView === "four" ? 4 : 3);
+        document.querySelectorAll("[data-mobile-product-view]").forEach((button) => {
+            const active = button.dataset.mobileProductView === state.productView;
+            button.classList.toggle("active", active);
+            button.setAttribute("aria-pressed", String(active));
+        });
         localStorage.setItem(productViewStorageKey, state.productView);
     }
 

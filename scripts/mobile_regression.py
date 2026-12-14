@@ -5,6 +5,8 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 checks = [
+    "employee_account_check.py", "employee_stock_audit_check.py", "mobile_employee_stock_check.py",
+    "mobile_inventory_group_filter_check.py", "telegram_pdf_check.py",
     "mobile_browser_regression.py", "shared_barcode_check.py",
     "sales_order_tools_check.py", "sales_order_async_item_guard_check.cjs",
     "sales_order_pick_list_flow_check.py", "sales_order_pick_list_flow_check.cjs",
