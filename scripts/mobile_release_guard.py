@@ -9,6 +9,13 @@ action = sys.argv[1] if len(sys.argv)>1 else "check"
 assert action in ("check","install","rollback","verify")
 base = "8eb53ae1e8"
 head = "1274e15403baa3acdbc0a71887852c5b7e08e411"
+backup = "20261214_183354"
+if sys.argv[2:] == ["grid"]:
+    paths = ("www/mobile/index.html",)
+    base, head = head, "6aeccca06005162af9bce9c41e84c651081dc7cd"
+    backup = "20261214_200602"
+elif sys.argv[2:]:
+    raise SystemExit("Unknown release")
 payload = {name:[version(base,name).decode(),version(head,name).decode()] for name in paths}
 remote = """
 import json, base64, hashlib, os, shutil, tempfile, zlib
@@ -51,7 +58,7 @@ for name,(old,new) in payload.items():
         compile(result,name,'exec')
     changes[path]=(data,result)
 if action=='install':
-    backups=list((site/'backups').glob('20261214_183354-erp_solua_one-*'))
+    backups=list((site/'backups').glob(backup+'-erp_solua_one-*'))
     assert len(backups)==4 and all(b.is_file() and b.stat().st_size for b in backups)
     snap.mkdir(mode=0o700,parents=True,exist_ok=False)
     for path,(data,result) in changes.items():
@@ -74,5 +81,5 @@ if action in ('install','rollback'):
 print(action,head,snap)
 """
 packed=base64.b64encode(zlib.compress(json.dumps(payload).encode()))
-code=f"import base64,json,zlib\nhead={head!r}\naction={action!r}\npayload=json.loads(zlib.decompress(base64.b64decode({packed!r})))\n"+remote
+code=f"import base64,json,zlib\nbackup={backup!r}\nhead={head!r}\naction={action!r}\npayload=json.loads(zlib.decompress(base64.b64decode({packed!r})))\n"+remote
 subprocess.run(["ssh","qq","cd /home/frappe/frappe-bench/apps/solua_home && sudo -u frappe python3 -"],input=code.encode(),check=True)

@@ -16,3 +16,13 @@ restart frappe-bench-web:frappe-bench-frappe-web and verify the live page and AP
 The guard's install mode is specific to the original one-time backup and snapshot.
 The read-only production fixture tests/mobile_live_readback.py assumes the catalogue on release day.
 Run it via the Bench environment Python from sites with the test piped on stdin.
+
+## Grid follow-up
+
+7feb803783 merges both customization histories using production as the runtime baseline.
+6aeccca060 adds three and four columns to inventory and sales. Only www/mobile/index.html
+changed on production. Backup 20261214_200602, snapshot 20261214-mobile-6aeccca06005.
+Run python scripts/mobile_regression.py for 18 checks. Use python scripts/mobile_release_guard.py verify grid
+for this version and rollback grid to restore the previous page after a fresh backup.
+Use the cache and web reload steps above. The older four-file verification applies only after
+rolling back the grid update.
