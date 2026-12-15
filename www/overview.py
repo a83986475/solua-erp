@@ -188,4 +188,5 @@ def get_context(context):
     context.analysis = _analysis(company.name, start, today, current)
     context.ageing = _ageing(company.name, today)
     context.profit = _profit(company.name, start, today)
-    context.queues = _queues(company.name, today, home._resolve_warehouse(company))
+    context.embedded = frappe.form_dict.get('embed') == '1'
+    context.queues = [] if context.embedded else _queues(company.name, today, home._resolve_warehouse(company))

@@ -24,18 +24,25 @@ assert h['overdue_count']==c.queues[0]['count']
 assert home.get_billing_queue()['delivery_note_count']==c.queues[1]['count']
 ctx=frappe._dict()
 workspace.get_context(ctx)
-assert ctx.can_view_overview
 from solua_home.www.mobile import index
 mobile = frappe._dict()
 index.get_context(mobile)
 assert mobile.mobile_admin
-assert '/overview' in frappe.render_template('www/workspace.html', ctx)
+assert '/desk/solua-home?view=work' in frappe.render_template('www/workspace.html', ctx)
 from pathlib import Path
 template = Path(frappe.get_app_path('solua_home','www','mobile','index.html')).read_text()
 menu = template.split('const installMobileMenu =',1)[1].split('const link =',1)[0]
 assert '/overview' in frappe.render_template(menu,mobile)
 assert '/overview' not in frappe.render_template(menu,dict(mobile_admin=False))
 html=frappe.render_template('www/overview.html',c)
+page=frappe.get_doc("Page","solua-home")
+page.load_assets()
+assert "sh-nav" in page.script and "sh-nav" in page.style
+assert "/desk/solua-home?view=analysis" in html
+c.embedded=True
+embedded=frappe.render_template("www/overview.html",c)
+assert 'class="tasks"' not in embedded and 'class="trend"' in embedded
+assert "location.replace" not in embedded
 staff=next(u for u in frappe.get_all('User',filters={'enabled':1},pluck='name') if u not in ('Administrator','Guest') and 'System Manager' not in frappe.get_roles(u))
 frappe.set_user(staff)
 try: overview.get_context(frappe._dict())
@@ -50,6 +57,7 @@ with sync_playwright() as w:
  b=w.chromium.launch(channel="chrome")
  p=b.new_page()
  p.set_default_timeout(3000)
+ p.set_viewport_size(dict(width=390,height=840))
  p.set_content(html)
  assert p.locator('details').count()==5
  assert p.locator('.card').count()==6

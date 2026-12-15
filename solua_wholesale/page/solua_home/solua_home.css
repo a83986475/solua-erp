@@ -67,3 +67,22 @@ button.solua-home-group-title-link:focus-visible { outline: 2px solid #c59a45; o
 .solua-home-issue-ok { display: flex; justify-content: space-between; gap: 12px; padding: 10px 2px; color: #77838b; font-size: 13px; }
 .solua-home-issue-list { color: #2a6f97; }
 @media (max-width: 800px) { .solua-home-header, .solua-home-columns { display: block; } .solua-home-header-actions { justify-content: flex-start; margin-top: 12px; } .solua-home-cards { grid-template-columns: repeat(2, 1fr); } .solua-home-section { padding: 12px; } }
+
+.solua-home-page [hidden]{display:none!important}
+.solua-home-page{color:#352a1b;background:#faf9f6;padding:0 16px 16px;border-radius:14px}
+.solua-home-page .solua-home-section,.sh-todo,.sh-analysis>details{background:#fff;border:1px solid #eadfc9;border-radius:14px;padding:16px;margin:0 0 14px;min-width:0}
+.solua-home-page .solua-home-section h3,.solua-home-page .btn-default{color:#493616}
+.solua-home-page .btn-default{background:#fffcf6;border:1px solid #ebdfc5;white-space:normal;overflow-wrap:anywhere}
+.solua-home-page .btn-default:hover,.sh-nav button:hover{background:#fff3d3}
+.sh-nav,.sh-todo{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}
+.sh-nav button{border:0;background:transparent;color:#735416;padding:10px;border-radius:8px;font-weight:600}
+.sh-nav [aria-pressed=true]{background:#fff2ce;box-shadow:inset 0 -3px #b78b35}
+.sh-nav [data-menu]{margin-left:auto}
+.sh-nav [data-start]{font-size:12px}
+.sh-directory>input{margin-bottom:8px}
+.sh-analysis summary{cursor:pointer;font-weight:bold;padding:10px}
+.solua-home-search select{flex:0 0 85px}
+.solua-home-search input{min-width:0}
+.solua-home-page [draggable=true]{cursor:grab}
+.solua-home-page .solua-home-state:empty,.sh-todo:empty{display:none}
+@media(max-width:600px){.solua-home-page{padding:0 5px}.sh-nav button{padding:7px}.solua-home-page .solua-home-section{padding:10px}.sh-nav{gap:2px}}
