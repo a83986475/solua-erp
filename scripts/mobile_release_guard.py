@@ -14,6 +14,10 @@ if sys.argv[2:] == ["grid"]:
     paths = ("www/mobile/index.html",)
     base, head = head, "6aeccca06005162af9bce9c41e84c651081dc7cd"
     backup = "20261214_200602"
+elif sys.argv[2:] == ["compact"]:
+    paths = ("www/mobile/index.html",)
+    base, head = "6aeccca06005162af9bce9c41e84c651081dc7cd", "1b2ece69bfa073b34a3a489c9083c72134ba0818"
+    backup = "20261215_144326"
 elif sys.argv[2:]:
     raise SystemExit("Unknown release")
 payload = {name:[version(base,name).decode(),version(head,name).decode()] for name in paths}
@@ -21,7 +25,7 @@ remote = """
 import json, base64, hashlib, os, shutil, tempfile, zlib
 from pathlib import Path
 site = Path('../../sites/erp.solua.one/private')
-snap = site/'deployment_snapshots'/('20261214-mobile-'+head[:12])
+snap = site/'deployment_snapshots'/(backup[:8]+'-mobile-'+head[:12])
 def norm(b):
     return b.replace(b'\\r\\n',b'\\n').decode()
 def atomic(path, data):
