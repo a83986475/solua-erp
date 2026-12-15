@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>经营驾驶舱 · Solua Home</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f6f8;color:#112f44;font:15px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1020px;margin:auto;padding:24px 16px 48px}
+header,nav,.line,.entry,summary{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header,nav{flex-wrap:wrap}
+a,button{font:inherit;text-decoration:none;color:inherit;cursor:pointer}
+button,nav a,.back{border:1px solid #d7e2e8;background:white;padding:9px 13px;border-radius:10px}
+nav{justify-content:flex-start;gap:6px}
+nav a:hover,.entry:hover,button:hover,summary:hover{background:#eaf4f4}
+h1,h2,p{margin:0}
+h1{font-size:25px;letter-spacing:.03em}
+h2{font-size:18px}
+small,p{color:#586f80;font-size:13px}
+small{display:block}
+.line{margin:24px 0 10px}
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.card,.tasks{border:1px solid #dbe5ea;background:white;border-radius:14px}
+.card{display:block;text-align:left;padding:17px;min-width:0}
+.card b{display:block;font-size:clamp(18px,4.7vw,27px);margin:5px 0;overflow-wrap:anywhere;letter-spacing:-.03em}
+.card:nth-last-child(-n+3){background:#123c48;color:white;border-color:#123c48}
+.card:nth-last-child(-n+3) small{color:#b8e2dd}
+.card:hover{border-color:#009284}
+p{margin-top:10px}
+.tasks{overflow:hidden}
+summary{cursor:pointer;padding:15px;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary strong{background:#e5f5f1;color:#00665a;min-width:35px;text-align:center;border-radius:8px;padding:4px 8px}
+details:first-child strong{background:#fff0e6;color:#98420b}
+summary span,.entry span{flex:1;min-width:0;overflow-wrap:anywhere}
+summary:after{content:"＋";color:#547183}
+details[open] summary:after{content:"−"}
+details+details,.entry{border-top:1px solid #e3eaee}
+.entry{padding:12px 16px;background:#f9fbfc;font-size:14px}
+.entry b{max-width:40%;overflow-wrap:anywhere}
+dialog{width:min(600px,96%);max-height:85vh;border:0;border-radius:16px;padding:0;color:inherit}
+dialog::backdrop{background:#09233388}
+dialog header{padding:12px 16px;background:white;position:sticky;top:0}
+.empty{padding:14px 16px}
+@media(max-width:600px){
+main{padding:16px 12px 36px}
+.cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.card{padding:12px 9px;font-size:14px}
+small,p{font-size:12px}
+nav a{padding:9px;font-size:14px}
+}
+</style>
+</head>
+<body>
+{% macro entries(rows) %}
+{% for row in rows %}
+<a class="entry" href="{{ row.url|e }}"><span>{{ row.label|e }}<small>{{ row.name|e }} · {{ row.note|e }}</small></span><b>{{ row.value|e }} ›</b></a>
+{% else %}<small class="empty">暂无明细</small>{% endfor %}
+{% endmacro %}
+<main>
+<header><div><h1>经营驾驶舱</h1><small>{{ company|e }} · {{ stamp }}</small></div>
+<a class="back" href="/overview">刷新 ↻</a></header>
+<div class="line"><h2>经营概览</h2><small>金额单位 · {{ currency|e }}</small></div>
+<div class="cards">
+{% for card in cards %}
+<button class="card" data-open="metric-{{ loop.index }}">{{ card.title }}<b>{{ card.value }}</b><small>{{ card.rows|length }} 条明细 ›</small></button>
+{% endfor %}
+<a class="card" {% if profit[2] %}href="{{ profit[2]|e }}"{% endif %}>本月销售毛利<b>{{ profit[0] }}</b><small>{{ profit[1] }}{% if profit[2] %} ›{% endif %}</small></a>
+</div>
+<p>经营订单额按报表中心汇总已开票、待交货和未开票金额。客户收款仅计已提交的客户收款单，含预收款。</p>
+<div class="line"><h2>当前待办</h2><small>不限开单日期 · 点击展开</small></div>
+<div class="tasks">
+{% for q in queues %}
+<details><summary><span><b>{{ q.title }}</b><small>{{ q.hint|e }}</small></span><strong>{{ q.count }}</strong></summary>{{ entries(q.rows) }}</details>
+{% endfor %}
+</div>
+<div class="line"><h2>常用入口</h2></div>
+<nav><a href="/mobile?view=sales">销售中心</a><a href="/mobile?view=delivery">送货中心</a><a href="/mobile?view=stock">库存查询</a><a href="/mobile?view=reports">报表中心</a><a href="/workspace">工作台</a></nav>
+{% for card in cards %}
+<dialog id="metric-{{ loop.index }}" aria-label="{{ card.title }}">
+<header><h2>{{ card.title }} · {{ currency|e }}</h2><form method="dialog"><button>关闭</button></form></header>
+{{ entries(card.rows) }}
+</dialog>
+{% endfor %}
+</main>
+<script>
+document.querySelectorAll("[data-open]").forEach(button => {
+  button.onclick = () => document.getElementById(button.dataset.open).showModal();
+});
+</script>
+</body>
+</html>

@@ -152,6 +152,7 @@
         ["应付账款", report("Accounts Payable")], ["总账", report("General Ledger")],
       ]],
       ["经营报表", [
+        {% if can_view_overview %}["经营驾驶舱", "/overview"],{% endif %}
         sales, profit, ["销售订单分析", report("Sales Order Analysis")], ["销售发票明细", report("Sales Register")],
         ["送货汇总", report("Solua Delivery Summary")], ["盈利能力分析", report("Profitability Analysis")],
         ["报表中心", "/mobile?view=reports"],

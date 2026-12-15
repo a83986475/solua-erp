@@ -715,7 +715,7 @@ function soluaLocate(input, status) {
             divider.className = "dropdown-divider";
             divider.dataset.soluaMobileNav = "divider";
             menu.appendChild(divider);
-            [["库存查询", "/mobile?view=stock"], ["销售中心", "/mobile?view=sales"], ["草稿订单", "/mobile?view=sales&docstatus=0#mobile-sales-list"], ["票据中心", "/mobile?view=ticket-center"], ["员工开单", "/mobile?view=order-entry"], ["送货中心", "/mobile?view=delivery"], ["报表中心", "/mobile?view=reports"], ["客户中心", "/mobile?view=customer"]].forEach(([label, href]) => {
+            [{% if mobile_admin %}["经营驾驶舱", "/overview"], {% endif %}["库存查询", "/mobile?view=stock"], ["销售中心", "/mobile?view=sales"], ["草稿订单", "/mobile?view=sales&docstatus=0#mobile-sales-list"], ["票据中心", "/mobile?view=ticket-center"], ["员工开单", "/mobile?view=order-entry"], ["送货中心", "/mobile?view=delivery"], ["报表中心", "/mobile?view=reports"], ["客户中心", "/mobile?view=customer"]].forEach(([label, href]) => {
                 const link = document.createElement("a");
                 link.className = "dropdown-item";
                 link.dataset.soluaMobileNav = "1";
