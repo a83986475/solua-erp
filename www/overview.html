@@ -7,41 +7,41 @@
 <title>经营驾驶舱 · Solua Home</title>
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#f3f6f8;color:#112f44;font:15px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+body{margin:0;background:#fcfaf6;color:#352a1b;font:15px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
 main{max-width:1020px;margin:auto;padding:24px 16px 48px}
 header,nav,.line,.entry,summary{display:flex;align-items:center;justify-content:space-between;gap:10px}
 header,nav{flex-wrap:wrap}
 a,button{font:inherit;text-decoration:none;color:inherit;cursor:pointer}
-button,nav a,.back{border:1px solid #d7e2e8;background:white;padding:9px 13px;border-radius:10px}
+button,nav a,.back{border:1px solid #e6d9bc;background:white;padding:9px 13px;border-radius:10px}
 nav{justify-content:flex-start;gap:6px}
-nav a:hover,.entry:hover,button:hover,summary:hover{background:#eaf4f4}
+nav a:hover,.entry:hover,button:hover,summary:hover{background:#fff6de}
 h1,h2,p{margin:0}
 h1{font-size:25px;letter-spacing:.03em}
 h2{font-size:18px}
-small,p{color:#586f80;font-size:13px}
+small,p{color:#71634e;font-size:13px}
 small{display:block}
 .line{margin:24px 0 10px}
 .cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
-.card,.tasks{border:1px solid #dbe5ea;background:white;border-radius:14px}
+.card,.tasks{border:1px solid #e8dcc3;background:white;border-radius:14px}
 .card{display:block;text-align:left;padding:17px;min-width:0}
 .card b{display:block;font-size:clamp(18px,4.7vw,27px);margin:5px 0;overflow-wrap:anywhere;letter-spacing:-.03em}
-.card:nth-last-child(-n+3){background:#123c48;color:white;border-color:#123c48}
-.card:nth-last-child(-n+3) small{color:#b8e2dd}
-.card:hover{border-color:#009284}
+.card:nth-last-child(-n+3){background:#fff9eb;color:#704d0a;border-color:#e8dcc3}
+.card:nth-last-child(-n+3) small{color:#75603e}
+.card:hover{border-color:#c49b45}
 p{margin-top:10px}
 .tasks{overflow:hidden}
 summary{cursor:pointer;padding:15px;list-style:none}
 summary::-webkit-details-marker{display:none}
-summary strong{background:#e5f5f1;color:#00665a;min-width:35px;text-align:center;border-radius:8px;padding:4px 8px}
-details:first-child strong{background:#fff0e6;color:#98420b}
+summary strong{background:#fbf1d7;color:#785009;min-width:35px;text-align:center;border-radius:8px;padding:4px 8px}
+details:first-child strong{background:#faedc9;color:#754900}
 summary span,.entry span{flex:1;min-width:0;overflow-wrap:anywhere}
-summary:after{content:"＋";color:#547183}
+summary:after{content:"＋";color:#997022}
 details[open] summary:after{content:"−"}
-details+details,.entry{border-top:1px solid #e3eaee}
-.entry{padding:12px 16px;background:#f9fbfc;font-size:14px}
+details+details,.entry{border-top:1px solid #eee4cf}
+.entry{padding:12px 16px;background:#fffdf7;font-size:14px}
 .entry b{max-width:40%;overflow-wrap:anywhere}
 dialog{width:min(600px,96%);max-height:85vh;border:0;border-radius:16px;padding:0;color:inherit}
-dialog::backdrop{background:#09233388}
+dialog::backdrop{background:#37280766}
 dialog header{padding:12px 16px;background:white;position:sticky;top:0}
 .empty{padding:14px 16px}
 @media(max-width:600px){
@@ -50,6 +50,47 @@ main{padding:16px 12px 36px}
 .card{padding:12px 9px;font-size:14px}
 small,p{font-size:12px}
 nav a{padding:9px;font-size:14px}
+}
+.panel{padding:18px;border-radius:16px;border:1px solid #e8dbc0;background:white;min-width:0}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+.legend,.head,.age,.rank,.focus{display:flex;align-items:center;gap:10px}
+.head,.focus{justify-content:space-between;margin-bottom:10px}
+.head a,em,.month span,.legend b{color:#855908}
+.legend{flex-wrap:wrap;gap:6px 18px}
+.legend small{margin-left:auto}
+.legend span:before{content:"";display:inline-block;width:10px;height:10px;border-radius:3px;background:#ad771b;margin-right:6px}
+.legend span+span:before,.plot i+i{background:#ead19a}
+.trend{display:grid;grid-template-columns:repeat(6,1fr);margin:18px 0 12px}
+.month{text-align:center;font-size:13px;min-width:0}
+.month span{display:block}
+.month span+span{color:#554631}
+.plot{height:120px;display:flex;align-items:end;justify-content:center;gap:6%;background:repeating-linear-gradient(to top,#f1ebdf 0 1px,transparent 1px 25%)}
+i{display:block;background:linear-gradient(100deg,#b78526,#d6ae5c);border-radius:5px;height:4px}
+.plot i{height:var(--size);width:24%;max-width:38px;border-radius:5px 5px 0 0;background:#ad771b}
+.plot i.negative{background:repeating-linear-gradient(45deg,#775321 0 2px,#f6e9c3 2px 4px)}
+.ranks{max-height:258px;overflow:auto;margin-bottom:10px}
+.rank,.age{border:0;border-bottom:1px solid #f2ecdf;padding:10px 3px;width:100%;font-size:14px;text-align:left;border-radius:0}
+.rank span,.age span{flex:1;overflow-wrap:anywhere}
+.rank i{margin-top:5px}
+em{font-style:normal;width:20px;text-align:center}
+.age{position:relative;margin-bottom:8px}
+.age i{position:absolute;bottom:0}
+.focus{padding:10px;background:#fff8e9;color:#815810;border-radius:10px;font-size:14px;flex-wrap:wrap}
+.focus b{font-size:20px}
+h1:before{content:"";display:inline-block;width:4px;height:1em;background:#be902e;margin-right:10px;vertical-align:-.08em}
+dialog h2{overflow-wrap:anywhere;min-width:0}
+dialog form{flex:none}
+@media(max-width:780px){.pair{grid-template-columns:1fr}.legend small{margin-left:0}}
+@media(max-width:560px){
+.panel{padding:12px}
+.trend{display:block;margin:10px 0}
+.month{display:grid;grid-template-columns:35px minmax(0,1fr) 82px;grid-template-rows:auto auto;align-items:center;padding:4px 0;font-size:12px;border-bottom:1px solid #f4ecdd}
+.month strong,.plot{grid-row:1/3}
+.month strong{grid-column:1;text-align:left}
+.month span{text-align:right}
+.plot{grid-column:2;height:100%;flex-direction:column;align-items:start;background:none;gap:6px}
+.plot i{width:var(--size);height:8px;max-width:none;border-radius:0 3px 3px 0}
+.legend{font-size:14px}
 }
 </style>
 </head>
@@ -62,7 +103,63 @@ nav a{padding:9px;font-size:14px}
 <main>
 <header><div><h1>经营驾驶舱</h1><small>{{ company|e }} · {{ stamp }}</small></div>
 <a class="back" href="/overview">刷新 ↻</a></header>
-<div class="line"><h2>经营概览</h2><small>金额单位 · {{ currency|e }}</small></div>
+<div class="line"><h2>经营趋势</h2><small>近六个月 · {{ currency|e }}</small></div>
+<section class="panel">
+{% if analysis.series %}
+<div class="legend">
+{% for s in analysis.series %}<span>{{ s.label }} <b>{{ s.delta }}</b></span>{% endfor %}
+<small>对比上月同期 · 1–{{ analysis.cutoff }} 日</small>
+</div>
+<div class="trend">
+{% for m in analysis.trend %}
+<div class="month" title="{{ m.period }}">
+<div class="plot">
+{% for bar in m.bars %}<i class="{{ 'negative' if bar.negative else '' }}" style="--size:{{ bar.width }}%"></i>{% endfor %}
+</div>
+<strong>{{ m.month }}</strong>
+{% for bar in m.bars %}<span aria-label="{{ bar.label }} {{ bar.amount }}">{{ bar.amount }}</span>{% endfor %}
+</div>
+{% endfor %}
+</div>
+<small>本月截至今日 · 金额按图例顺序排列，负值用斜纹表示</small>
+{% else %}暂无可访问的经营数据{% endif %}
+</section>
+<div class="pair">
+<section class="panel">
+<div class="head"><h2>客户销售排名</h2><small>本月净开票</small></div>
+{% if analysis.sales %}
+<div class="ranks">
+{% for g in analysis.ranking %}
+<button class="rank" data-open="client-{{ loop.index }}">
+<em>{{ loop.index }}</em><span>{{ g.name|e }}<i style="width:{{ g.width }}%"></i></span><b>{{ g.value }} ›</b>
+</button>
+{% else %}<small>本月暂无开票</small>{% endfor %}
+</div>
+<small>共 {{ analysis.ranking|length }} 位客户 · 点击查看发票和退货</small>
+{% else %}<small>无开票数据权限</small>{% endif %}
+</section>
+<section class="panel">
+<div class="head"><h2>库存积压分析</h2>{% if ageing.url %}<a href="{{ ageing.url|e }}">库龄报表 ›</a>{% endif %}</div>
+{% if ageing.error %}<small>{{ ageing.error }}</small>{% else %}
+<div class="focus">超过 60 天的库存金额 <b>{{ ageing.older }}</b></div>
+{% for g in ageing.buckets %}
+<button class="age" data-open="age-{{ loop.index }}">
+<span>{{ g.label }}</span><small>{{ g.rows|length }} 款</small><b>{{ g.value }} ›</b>
+<i style="width:{{ g.width }}%"></i></button>
+{% endfor %}
+<small>全公司正库存 · 按先进先出估算库龄，点击查看货号和数量</small>
+{% endif %}
+</section>
+</div>
+{% for prefix, groups in [("client", analysis.ranking), ("age", ageing.get("buckets", []))] %}
+{% for g in groups %}
+<dialog id="{{ prefix }}-{{ loop.index }}" aria-label="{{ (g.name or g.label)|e }}">
+<header><h2>{{ (g.name or g.label)|e }} · {{ currency|e }}</h2><form method="dialog"><button>关闭</button></form></header>
+{{ entries(g.rows) }}
+</dialog>
+{% endfor %}
+{% endfor %}
+<div class="line"><h2>经营明细</h2><small>金额单位 · {{ currency|e }}</small></div>
 <div class="cards">
 {% for card in cards %}
 <button class="card" data-open="metric-{{ loop.index }}">{{ card.title }}<b>{{ card.value }}</b><small>{{ card.rows|length }} 条明细 ›</small></button>

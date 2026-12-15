@@ -12,6 +12,13 @@ from solua_home.www import overview,workspace
 from solua_home.api import home
 c=frappe._dict()
 overview.get_context(c)
+from math import isclose
+from solua_home.api.business_totals import get_total
+sales = get_total("invoices","month",company=c.company)["amount"]
+assert isclose(sum(g['total'] for g in c.analysis['ranking']), sales, abs_tol=.01)
+assert isclose(c.analysis['series'][0]['amounts'][-1], sales, abs_tol=.01)
+assert isclose(c.analysis['series'][1]['amounts'][-1], get_total("paid","month",company=c.company)["amount"], abs_tol=.01)
+assert len(c.ageing["buckets"])==4
 h=home.get_dashboard_data()
 assert h['overdue_count']==c.queues[0]['count']
 assert home.get_billing_queue()['delivery_note_count']==c.queues[1]['count']
@@ -48,7 +55,10 @@ with sync_playwright() as w:
  assert p.locator('.card').count()==6
  for width in [320,390,1280]:
   p.set_viewport_size(dict(width=width,height=840))
-  for card in p.locator('button.card').all():
+  assert p.locator('.month').count()==6
+  assert p.locator('.age').count()==4
+  assert p.locator('.plot i').evaluate_all('bars=>bars.some(b=>b.offsetWidth>0 && b.offsetHeight>0)')
+  for card in p.locator('button.card,.rank:first-child,.age').all():
    card.click()
    assert p.locator('dialog[open]').count()==1
    assert p.locator('dialog[open]').evaluate('e=>e.scrollWidth<=e.clientWidth')

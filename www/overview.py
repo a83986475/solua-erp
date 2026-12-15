@@ -87,6 +87,77 @@ def _queues(company, today, warehouse):
     return queues
 
 
+def _analysis(company, start, today, current):
+    from frappe.utils import add_months, add_days
+
+    months = [str(add_months(start, offset))[:7] for offset in range(-5, 1)]
+    previous_end = str(add_days(start, -1))
+    cutoff = min(getdate(today).day, getdate(previous_end).day)
+    series = []
+    for key, label in (("invoices", "净开票"), ("paid", "客户收款")):
+        if key not in current:
+            continue
+        past = business_totals.get_total(key, "custom", months[0] + "-01", previous_end, company=company)
+        if past["state"] == "no_permission":
+            continue
+        totals = dict.fromkeys(months, 0)
+        comparable = dict.fromkeys(months[-2:], 0)
+        for row in past["items"] + current[key]["items"]:
+            month = row["date"][:7]
+            totals[month] += row["amount"]
+            if month in comparable and getdate(row["date"]).day <= cutoff:
+                comparable[month] += row["amount"]
+        before, now = comparable.values()
+        delta = f"{(now-before)/before:+.1%}" if before > 0 else "无正基数"
+        series.append(dict(label=label, delta=delta, amounts=list(totals.values())))
+
+    peak = max([1] + [abs(v) for s in series for v in s["amounts"]])
+    trend = [dict(month=m[5:] + "月", period=m,
+                  bars=[dict(label=s["label"], amount=_money(s["amounts"][i]),
+                             width=round(100 * abs(s["amounts"][i]) / peak, 2),
+                             negative=s["amounts"][i] < 0) for s in series])
+             for i, m in enumerate(months)]
+    customers = {}
+    for row in current.get("invoices", {}).get("items", []):
+        name = row["customer"]
+        group = customers.setdefault(name, dict(name=name, total=0, rows=[]))
+        group["total"] += row["amount"]
+        group["rows"].append(_row(row["doctype"], row["name"], name, row["date"], _money(row["amount"])))
+    ranking = sorted(customers.values(), key=lambda x: (-x["total"], x["name"]))
+    for group in ranking:
+        group["value"] = _money(group["total"])
+        group["width"] = round(100 * max(0, group["total"]) / max(1, ranking[0]["total"]), 2)
+    return dict(series=series, trend=trend, cutoff=cutoff, ranking=ranking, sales="invoices" in current)
+
+
+def _ageing(company, today):
+    from frappe.desk.query_report import run
+
+    filters = dict(company=company, to_date=today, range="30,60,90")
+    try:
+        report = run("Stock Ageing", filters, ignore_prepared_report=True)
+        buckets = []
+        for i, label in enumerate(("0–30 天", "31–60 天", "61–90 天", "超过 90 天"), 1):
+            field = f"range{i}"
+            items = [(flt(r[field + "value"]), r) for r in report["result"]
+                     if r.get("item_code") and flt(r[field]) > 0]
+            items.sort(key=lambda pair: -pair[0])
+            amount = sum(v for v, _ in items)
+            buckets.append(dict(label=label, total=amount, value=_money(amount),
+                                rows=[_row("Item", r["item_code"], r["item_name"],
+                                           f"{r[field]:g} {r['uom']}", _money(v)) for v, r in items]))
+        total = sum(b["total"] for b in buckets)
+        for b in buckets:
+            b["width"] = round(100 * max(0, b["total"]) / total, 2) if total > 0 else 0
+        return dict(buckets=buckets, older=_money(sum(b["total"] for b in buckets[2:])),
+                    url="/desk/query-report/Stock%20Ageing?" + urlencode(filters))
+    except frappe.PermissionError:
+        return dict(error="无库存库龄报表权限")
+    except Exception:
+        frappe.log_error(title="Solua overview stock ageing")
+        return dict(error="库龄报表暂不可用")
+
+
 def get_context(context):
     if frappe.session.user == "Guest":
         frappe.local.flags.redirect_location = "/login?redirect-to=%2Foverview"
@@ -101,6 +172,7 @@ def get_context(context):
     start, today = business_totals.date_range("month")
     context.stamp = now_datetime().strftime("%Y-%m-%d %H:%M")
     context.cards = []
+    current = {}
     for period, prefix in (("today", "今日"), ("month", "本月")):
         for key, label in (("orders", "经营订单额"), ("invoices", "净开票"), ("paid", "客户收款")):
             if period == "month" and key == "orders":
@@ -111,5 +183,9 @@ def get_context(context):
             rows = [_row(r["doctype"], r["name"], r.get("customer"), r.get("date"), _money(r["amount"]))
                     for r in reversed(result["items"])]
             context.cards.append(dict(title=prefix + label, value=_money(result["amount"]), rows=rows))
+            if period == "month":
+                current[key] = result
+    context.analysis = _analysis(company.name, start, today, current)
+    context.ageing = _ageing(company.name, today)
     context.profit = _profit(company.name, start, today)
     context.queues = _queues(company.name, today, home._resolve_warehouse(company))
