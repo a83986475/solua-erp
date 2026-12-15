@@ -71,6 +71,48 @@ frappe.pages["solua-home"].on_page_load = function (wrapper) {
 	directory.append(section("actions"),section("wholesale-nav"));
 	analysis.append(section("overview"));
 	section("quick-actions").find("h3").append(' <button class="btn btn-xs btn-default" data-edit>编辑排序</button>');
+	// Keep the rendered summary only for this Desk instance and company.
+	const summaryStatus = $('<small class="text-muted" role="status"></small>').insertBefore(panel);
+	let summaryScope = "", summaryTime = 0, pendingSummary = null, warmup = null;
+	function resetSummary() {
+		++sequence;
+		pendingSummary?.abort();
+		pendingSummary = null;
+		clearTimeout(warmup);
+		summaryTime = 0;
+		shadow.replaceChildren();
+		summaryStatus.empty();
+	}
+	async function loadSummary(force=false) {
+		if (!manager || (!force && (pendingSummary || Date.now()-summaryTime < 120000))) return;
+		const token = ++sequence;
+		pendingSummary?.abort();
+		pendingSummary = new AbortController();
+		summaryStatus.text(summaryTime ? "正在更新经营趋势…" : "正在加载经营分析…");
+		try {
+			const response = await fetch("/overview?embed=1",{cache:"no-store",signal:pendingSummary.signal});
+			const html = await response.text();
+			if (token !== sequence) return;
+			const doc = new DOMParser().parseFromString(html,"text/html");
+			if (!response.ok || !doc.querySelector("main .pair") || !doc.querySelector("style")) {
+				if (response.redirected || [401,403].includes(response.status) || response.ok) {
+					summaryTime = 0;
+					shadow.replaceChildren();
+				}
+				throw Error();
+			}
+			shadow.replaceChildren(doc.querySelector("style"), doc.querySelector("main"));
+			shadow.querySelectorAll("[data-open]").forEach(b => b.onclick=()=>shadow.getElementById(b.dataset.open).showModal());
+			summaryTime = Date.now();
+			summaryStatus.empty();
+		} catch (error) {
+			if (error.name !== "AbortError" && token === sequence) {
+				summaryStatus.text(summaryTime ? "更新失败，当前显示上次数据，请刷新。" : "经营分析加载失败，请刷新或重新登录。");
+			}
+		} finally {
+			if (token === sequence) pendingSummary = null;
+		}
+	}
 	function showTab(next) {
 		tab = manager && next === "analysis" ? "analysis" : "work";
 		const active = tab === "analysis";
@@ -79,16 +121,8 @@ frappe.pages["solua-home"].on_page_load = function (wrapper) {
 		work.prop("hidden",active);
 		analysis.prop("hidden",!active);
 		directory.prop("hidden",true);
-		const token = ++sequence;
 		if (!active) return;
-		shadow.textContent = "正在加载经营分析…";
-		fetch("/overview?embed=1",{cache:"no-store"}).then(r=>r.text()).then(html=>{
-			if (token !== sequence) return;
-			const doc = new DOMParser().parseFromString(html,"text/html");
-			if (!doc.querySelector("main .trend,main .pair")) throw Error();
-			shadow.replaceChildren(doc.querySelector("style"), doc.querySelector("main"));
-			shadow.querySelectorAll("[data-open]").forEach(b => b.onclick=()=>shadow.getElementById(b.dataset.open).showModal());
-		}).catch(()=>{ if(token===sequence) shadow.textContent="经营分析加载失败，请刷新或重新登录。"; });
+		loadSummary();
 		load_totals(dashboard_data);
 	}
 	nav.on("click","[data-tab]",function(){showTab(this.dataset.tab);});
@@ -108,6 +142,14 @@ frappe.pages["solua-home"].on_page_load = function (wrapper) {
 		manager=!pos && (frappe.session.user==="Administrator" || frappe.user.has_role("System Manager"));
 
 		sync_period_controls();
+		const scope = manager ? JSON.stringify([frappe.session.user,data.company,data.query_time?.slice(0,10)]) : "";
+		if (scope !== summaryScope) {
+			resetSummary();
+			summaryScope = scope;
+			if (manager && tab !== "analysis" && !navigator.connection?.saveData) {
+				warmup = setTimeout(() => { if (hub.is(":visible") && !document.hidden) loadSummary(); }, 1200);
+			}
+		}
 		nav.prop("hidden",pos);
 		nav.find("[data-tab=analysis],[data-start]").prop("hidden",!manager);
 		section("actions").prop("open",true).find("summary").prop("hidden",!pos);
@@ -656,7 +698,11 @@ frappe.pages["solua-home"].on_page_load = function (wrapper) {
 		root.find(`[data-issue-body="${this.dataset.issueToggle}"]`).toggleClass("solua-home-issue-open");
 		if (this.classList) this.classList.toggle("solua-home-issue-open");
 	});
-	root.on("click", "[data-action=refresh]", load);
+	root.on("click", "[data-action=refresh]", () => {
+		if (manager && tab === "analysis") loadSummary(true);
+		else summaryTime = 0;
+		load();
+	});
 	root.on("click", "[data-report], [data-total]", function () {
 		if (this.dataset.total) {
 			if (!range_valid()) return frappe.msgprint(__("请选择有效的开始和结束日期"));
