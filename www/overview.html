@@ -170,6 +170,7 @@ dialog form{flex:none}
 </dialog>
 {% endfor %}
 {% endfor %}
+{% if not embedded %}
 <div class="line"><h2>经营明细</h2><small>金额单位 · {{ currency|e }}</small></div>
 <div class="cards">
 {% for card in cards %}
@@ -178,7 +179,6 @@ dialog form{flex:none}
 <a class="card" {% if profit[2] %}href="{{ profit[2]|e }}"{% endif %}>本月销售毛利<b>{{ profit[0] }}</b><small>{{ profit[1] }}{% if profit[2] %} ›{% endif %}</small></a>
 </div>
 <p>经营订单额按报表中心汇总已开票、待交货和未开票金额。客户收款仅计已提交的客户收款单，含预收款。</p>
-{% if not embedded %}
 <div class="line"><h2>当前待办</h2><small>不限开单日期 · 点击展开</small></div>
 <div class="tasks">
 {% for q in queues %}
@@ -187,13 +187,13 @@ dialog form{flex:none}
 </div>
 <div class="line"><h2>常用入口</h2></div>
 <nav><a href="/mobile?view=sales">销售中心</a><a href="/mobile?view=delivery">送货中心</a><a href="/mobile?view=stock">库存查询</a><a href="/mobile?view=reports">报表中心</a><a href="/workspace">工作台</a></nav>
-{% endif %}
 {% for card in cards %}
 <dialog id="metric-{{ loop.index }}" aria-label="{{ card.title }}">
 <header><h2>{{ card.title }} · {{ currency|e }}</h2><form method="dialog"><button>关闭</button></form></header>
 {{ entries(card.rows) }}
 </dialog>
 {% endfor %}
+{% endif %}
 </main>
 <script>
 document.querySelectorAll("[data-open]").forEach(button => {

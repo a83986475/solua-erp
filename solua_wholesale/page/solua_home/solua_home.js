@@ -9,11 +9,11 @@ frappe.pages["solua-home"].on_page_load = function (wrapper) {
 			<div class="solua-home-state" data-role="state">${__("加载中…")}</div>
 			<section class="solua-home-section" data-section="wholesale-nav"><h3>${__("批发导航与报表")}</h3><div class="solua-home-report-links" data-role="report-links"></div></section>
 			<section class="solua-home-section" data-section="quick-actions"><h3>${__("常用功能")}</h3><div class="solua-home-actions" data-role="quick-actions"></div></section>
-			<section class="solua-home-section" data-section="overview"><h3>${__("经营概览")}</h3><div class="solua-home-cards" data-role="cards"></div>
-				<div class="solua-home-period-control"><label><input type="checkbox" data-common-enabled> ${__("统一金额卡片时间范围")}</label>
-				<select class="form-control" aria-label="统一时间范围" data-common-period>${["今天", "本周", "本月", "本季度", "本年", "自定义"].map(period => `<option>${__(period)}</option>`).join("")}</select>
+			<section class="solua-home-section" data-section="overview"><h3>${__("经营明细")}</h3><div class="solua-home-cards" data-role="cards"></div>
+				<div class="solua-home-period-control"><strong>统计期间</strong>
+				<select class="form-control" aria-label="统一时间范围" data-common-period>${["今天", "本周", "本月", "本季度", "本年", "自定义"].map(period => `<option value="${period}">${__(period)}</option>`).join("")}</select>
 				<span data-common-custom><input type="date" class="form-control" aria-label="统一开始日期" data-common-from> ～ <input type="date" class="form-control" aria-label="统一结束日期" data-common-to></span>
-				<span class="text-muted">${__("默认各自设置；关闭统一范围后恢复。")}</span></div>
+				</div>
 				<div class="solua-home-period-note text-muted">${__("实际收款金额按收款日期统计，取已提交收款单的实收金额；不含发票结清、折扣、核销调整或退款。")}</div>
 				<div class="solua-home-cards solua-home-totals" data-role="totals"></div>
 				<div data-role="payment-reconciliation"></div>
@@ -41,13 +41,11 @@ frappe.pages["solua-home"].on_page_load = function (wrapper) {
 	let dashboard_data = null;
 	let feature_markup = {};
 	let totals_generation = 0;
-	let common_enabled = false;
 	let common_range = {period: "本月", from_date: "", to_date: ""};
 	const common_key = `solua-business-common-range:${frappe.session?.user}`;
 	try {
 		const saved = JSON.parse(window.localStorage?.getItem(common_key) || "{}");
-		common_enabled = saved.enabled === true;
-		if (["今天", "本周", "本月", "本季度", "本年", "自定义"].includes(saved.period)) common_range = {...common_range, ...saved};
+		if (["今天", "本周", "本月", "本季度", "本年", "自定义"].includes(saved.period)) common_range = {period:saved.period,from_date:saved.from_date || "",to_date:saved.to_date || ""};
 	} catch (_) {}
 	const hub = root.find(".solua-home-page");
 	const section = key => hub.find('[data-section="' + key + '"]');
@@ -59,7 +57,6 @@ frappe.pages["solua-home"].on_page_load = function (wrapper) {
 	const panel = document.createElement("div");
 	analysis.append(panel);
 	const shadow = panel.attachShadow({mode:"open"});
-	const advanced = $('<details><summary>分期金额、收款与对账</summary></details>').appendTo(analysis);
 	const key = "solua-home:" + frappe.session.user + ":";
 	const pref = (k, fallback) => { try { return JSON.parse(localStorage.getItem(key+k)) ?? fallback; } catch { return fallback; } };
 	const store = (k,v) => { try { localStorage.setItem(key+k,JSON.stringify(v)); } catch {} };
@@ -72,8 +69,7 @@ frappe.pages["solua-home"].on_page_load = function (wrapper) {
 	const todo = $('<div class="sh-todo"></div>');
 	work.append(section("search"),section("quick-actions"),todo,hub.find(".solua-home-columns"),recent,section("data-status"));
 	directory.append(section("actions"),section("wholesale-nav"));
-	advanced.append(section("overview"));
-	section("overview").find("h3").remove();
+	analysis.append(section("overview"));
 	section("quick-actions").find("h3").append(' <button class="btn btn-xs btn-default" data-edit>编辑排序</button>');
 	function showTab(next) {
 		tab = manager && next === "analysis" ? "analysis" : "work";
@@ -93,9 +89,8 @@ frappe.pages["solua-home"].on_page_load = function (wrapper) {
 			shadow.replaceChildren(doc.querySelector("style"), doc.querySelector("main"));
 			shadow.querySelectorAll("[data-open]").forEach(b => b.onclick=()=>shadow.getElementById(b.dataset.open).showModal());
 		}).catch(()=>{ if(token===sequence) shadow.textContent="经营分析加载失败，请刷新或重新登录。"; });
-		if (advanced.prop("open")) load_totals(dashboard_data);
+		load_totals(dashboard_data);
 	}
-	advanced.on("toggle",()=>{ if(advanced.prop("open") && manager) load_totals(dashboard_data); });
 	nav.on("click","[data-tab]",function(){showTab(this.dataset.tab);});
 	nav.on("click","[data-start]",()=>{store("start",tab);nav.find("[data-start]").text("默认视图 ✓");});
 	nav.on("click","[data-menu]",()=>{
@@ -111,6 +106,8 @@ frappe.pages["solua-home"].on_page_load = function (wrapper) {
 	function setupHub(data,pos) {
 		const p=data.permissions||{};
 		manager=!pos && (frappe.session.user==="Administrator" || frappe.user.has_role("System Manager"));
+
+		sync_period_controls();
 		nav.prop("hidden",pos);
 		nav.find("[data-tab=analysis],[data-start]").prop("hidden",!manager);
 		section("actions").prop("open",true).find("summary").prop("hidden",!pos);
@@ -171,11 +168,11 @@ frappe.pages["solua-home"].on_page_load = function (wrapper) {
 		return common_range.period !== "自定义" || (common_range.from_date && common_range.to_date && common_range.from_date <= common_range.to_date);
 	}
 	function sync_period_controls() {
-		root.find('[data-common-enabled]').prop("checked", common_enabled);
-		root.find('[data-common-period]').val(common_range.period).prop("disabled", !common_enabled);
+
+		root.find('[data-common-period]').val(common_range.period);
 		root.find('[data-common-from]').val(common_range.from_date);
 		root.find('[data-common-to]').val(common_range.to_date);
-		root.find('[data-common-custom]').toggle(common_enabled && common_range.period === "自定义");
+		root.find('[data-common-custom]').toggle(common_range.period === "自定义");
 	}
 	sync_period_controls();
 
@@ -374,6 +371,7 @@ frappe.pages["solua-home"].on_page_load = function (wrapper) {
 			[__("库存预警"), data.low_stock?.count ?? "—", data.low_stock?.state],
 		];
 		root.find('[data-role="cards"]').html(cards.map(([label, value, state], index) => `<button type="button" class="solua-home-card" data-report="${text(links[index][0])}" data-report-filters="${text(JSON.stringify(links[index][1]))}" ${state === "no_permission" ? "disabled" : ""}><div class="solua-home-card-label">${text(label)} ›</div><div class="solua-home-card-value">${["ok", "no_data"].includes(state) ? text(value) : "—"}</div><div class="solua-home-card-state">${text(state_label(state), "")}</div></button>`).join(""));
+		root.find('[data-role="cards"]').toggle(!(frappe.session.user==="Administrator" || frappe.user.has_role("System Manager")));
 		const pending = data.orders_pending?.items || [];
 		root.find('[data-role="pending"]').html([
 			`<div class="solua-home-pending-title">${__("待交付订单")}：${data.orders_pending?.state === "no_permission" ? "—" : data.orders_pending?.count ?? "—"} ${data.orders_pending?.state !== "no_permission" ? `<button class="btn btn-link btn-xs solua-home-list-row" data-doctype="Sales Order" data-filters='${text(JSON.stringify({company: data.company, docstatus: 1, per_delivered: ["<", 100], status: ["not in", ["Closed", "Completed", "Cancelled"]]}))}'>${__("查看全部")}</button>` : ""}</div>`,
@@ -388,6 +386,13 @@ frappe.pages["solua-home"].on_page_load = function (wrapper) {
 		].join(""));
 		root.find('[data-role="data-status"]').html("");
 		render_item_data(data.item_data);
+		root.find('[data-role="pending"] > .solua-home-pending-title').each(function(){
+			const title=$(this), rows=title.nextUntil(".solua-home-pending-title");
+			const group=$('<details class="sh-pending"></details>').insertBefore(title);
+			const links=title.find("button").detach();
+			group.append($("<summary>").text(title.text().trim()),links,rows);
+			title.remove();
+		});
 	}
 
 	function load_billing_queue(data) {
@@ -412,16 +417,25 @@ frappe.pages["solua-home"].on_page_load = function (wrapper) {
 		section.html(Object.entries(labels).map(([key, label]) => `<button type="button" class="solua-home-card" data-total="${key}"><div class="solua-home-card-label">${text(__(label))} ›</div><div class="solua-home-card-value" data-total-value="${key}">—</div>${key === "paid" ? `<div class="solua-home-card-extra" data-total-extra="paid">${__("未分配收款")}：—</div>` : ""}<div class="solua-home-card-state" data-total-period="${key}">${__("加载中…")}</div></button>`).join(""));
 		root.find('[data-role="payment-reconciliation"]').html("");
 		root.find('[data-role="reconciliation"]').html("");
-		if (common_enabled && !range_valid()) {
+		if (!range_valid()) {
 			root.find('[data-total]').prop("disabled", true);
 			root.find('[data-total-period]').text(__("请选择有效的开始和结束日期"));
 			return;
 		}
+		if (manager) {
+			const profit=$('<button type="button" disabled class="solua-home-card"><div class="solua-home-card-label">销售毛利 ›</div><div class="solua-home-card-value">—</div><div class="solua-home-card-state">加载中…</div></button>').appendTo(section);
+			const {period,from_date,to_date}=common_range;
+			frappe.call({method:"solua_home.www.overview.period_profit",args:{period,from_date,to_date}}).then(({message})=>{
+				if(generation!==totals_generation)return;
+				profit.find(".solua-home-card-value").text(message[0]);
+				profit.find(".solua-home-card-state").text(message[1]);
+				if(message[2])profit.prop("disabled",false).on("click",()=>location.assign(message[2]));
+			}).catch(()=>profit.find(".solua-home-card-state").text("加载失败"));
+		}
 		const results = {};
 		for (const metric of Object.keys(labels)) {
-			let settings = {period: ["unbilled", "pending_delivery"].includes(metric) ? "本年" : "本月"};
-			try { settings = {...settings, ...JSON.parse(window.localStorage?.getItem(`solua-business-period:${frappe.session?.user}:${metric}`) || "{}")}; } catch (_) {}
-			if (common_enabled) settings = {period: common_range.period, from_date: common_range.from_date, to_date: common_range.to_date};
+			const {period,from_date,to_date}=common_range;
+			const settings={period,from_date,to_date};
 			if (metric === "orders") load_reconciliation(data, settings, generation);
 			frappe.call({method: "solua_home.api.business_totals.get_total", args: {metric, company: data.company, ...settings}}).then(response => {
 				if (generation !== totals_generation) return;
@@ -645,9 +659,9 @@ frappe.pages["solua-home"].on_page_load = function (wrapper) {
 	root.on("click", "[data-action=refresh]", load);
 	root.on("click", "[data-report], [data-total]", function () {
 		if (this.dataset.total) {
-			if (common_enabled && !range_valid()) return frappe.msgprint(__("请选择有效的开始和结束日期"));
+			if (!range_valid()) return frappe.msgprint(__("请选择有效的开始和结束日期"));
 			record_feature_usage(this.dataset.featureKey);
-			frappe.route_options = {metric: this.dataset.total, company: dashboard_data?.company, ...(common_enabled ? {...common_range, use_route_period: 1} : {})};
+			frappe.route_options = {metric: this.dataset.total, company: dashboard_data?.company, ...common_range, use_route_period: 1};
 			return frappe.set_route("query-report", "Solua Business Totals");
 		}
 		record_feature_usage(this.dataset.featureKey);
@@ -700,19 +714,14 @@ frappe.pages["solua-home"].on_page_load = function (wrapper) {
 	});
 	root.on("click", "[data-focus-search]", function () { record_feature_usage(this.dataset.featureKey || "查库存"); root.find('[data-role="search"]').trigger("focus"); });
 	root.on("click", "[data-scroll]", function () { root.find(`[data-section="${this.dataset.scroll}"]`)[0]?.scrollIntoView({behavior: "smooth"}); });
-	root.on("change", "[data-common-enabled]", function () {
-		common_enabled = !!this.checked;
-		window.localStorage?.setItem(common_key, JSON.stringify({...common_range, enabled: common_enabled}));
-		sync_period_controls(); load_totals(dashboard_data);
-	});
 	root.on("change", "[data-common-period]", function () {
 		common_range.period = this.value;
-		window.localStorage?.setItem(common_key, JSON.stringify({...common_range, enabled: common_enabled}));
+		window.localStorage?.setItem(common_key, JSON.stringify(common_range));
 		sync_period_controls(); load_totals(dashboard_data);
 	});
 	root.on("change", "[data-common-from], [data-common-to]", function () {
 		common_range[this.dataset.commonFrom !== undefined ? "from_date" : "to_date"] = this.value;
-		window.localStorage?.setItem(common_key, JSON.stringify({...common_range, enabled: common_enabled}));
+		window.localStorage?.setItem(common_key, JSON.stringify(common_range));
 		load_totals(dashboard_data);
 	});
 	root.find('[data-role="search"]').on("keydown", (event) => { if (event.key === "Enter") root.find('[data-action="search"]').click(); });

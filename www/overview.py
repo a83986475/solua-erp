@@ -31,7 +31,7 @@ def _profit(company, start, end):
                 rate = total.get("gross_profit_%")
                 return _money(total["gross_profit"]), (f"毛利率 {rate:.2f}%" if rate is not None else "查看报表"), url
         elif rows == []:
-            return "—", "本月暂无数据", url
+            return "—", "所选期间暂无数据", url
     except frappe.PermissionError:
         return "—", "无报表权限", None
     except Exception:
@@ -158,6 +158,17 @@ def _ageing(company, today):
         return dict(error="库龄报表暂不可用")
 
 
+@frappe.whitelist()
+@frappe.read_only()
+def period_profit(period="month", from_date=None, to_date=None):
+    _require_admin()
+    company = home._resolve_company()
+    if not company:
+        frappe.throw("没有可访问的公司", frappe.PermissionError)
+    start, end = business_totals.date_range(period, from_date, to_date)
+    return _profit(company.name, start, end)
+
+
 def get_context(context):
     if frappe.session.user == "Guest":
         frappe.local.flags.redirect_location = "/login?redirect-to=%2Foverview"
@@ -171,11 +182,14 @@ def get_context(context):
     context.currency = company.default_currency
     start, today = business_totals.date_range("month")
     context.stamp = now_datetime().strftime("%Y-%m-%d %H:%M")
+    context.embedded = frappe.form_dict.get("embed") == "1"
     context.cards = []
     current = {}
     for period, prefix in (("today", "今日"), ("month", "本月")):
         for key, label in (("orders", "经营订单额"), ("invoices", "净开票"), ("paid", "客户收款")):
             if period == "month" and key == "orders":
+                continue
+            if context.embedded and period == "today":
                 continue
             result = business_totals.get_total(key, period, company=company.name)
             if result["state"] == "no_permission":
@@ -187,6 +201,5 @@ def get_context(context):
                 current[key] = result
     context.analysis = _analysis(company.name, start, today, current)
     context.ageing = _ageing(company.name, today)
-    context.profit = _profit(company.name, start, today)
-    context.embedded = frappe.form_dict.get('embed') == '1'
+    context.profit = None if context.embedded else _profit(company.name, start, today)
     context.queues = [] if context.embedded else _queues(company.name, today, home._resolve_warehouse(company))

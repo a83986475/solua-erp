@@ -85,3 +85,11 @@ button.solua-home-group-title-link:focus-visible { outline: 2px solid #c59a45; o
 .solua-home-page [draggable=true]{cursor:grab}
 .solua-home-page .solua-home-state:empty,.sh-todo:empty{display:none}
 @media(max-width:600px){.solua-home-page{padding:0 5px}.sh-nav button{padding:7px}.solua-home-page .solua-home-section{padding:10px}.sh-nav{gap:2px}}
+
+.sh-pending{padding:10px 0;border-bottom:1px solid var(--border-color,#e5e7e9)}
+.sh-pending summary{display:flex;align-items:center;justify-content:space-between;list-style:none}
+.sh-pending summary::-webkit-details-marker{display:none}
+.sh-pending summary::after{content:"＋"}
+.sh-pending[open] summary::after{content:"−"}
+.sh-pending[open] summary{margin-bottom:8px}
+.sh-analysis .solua-home-totals{grid-template-columns:repeat(auto-fit,minmax(min(210px,100%),1fr))}
