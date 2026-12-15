@@ -37,6 +37,7 @@ frappe.pages["solua-home"].on_page_load = function (wrapper) {
 	const DESK_SUBTITLE = __("批发经营 · 订单履约 · 配送与库存");
 	const POS_SUBTITLE = __("收银台 · 销售单与交班");
 	const DEFAULT_QUICK_FEATURES = ["销售订单", "交货单", "送货中心", "销售发票", "新建销售订单", "按订单开交货单", "查库存"];
+	const LEGACY_PIN_FEATURES = ["销售订单", "继续拣货", "开交货单", "开销售发票", "经营金额报表", "销售毛利报表", "库存树", "销售订单预留明细", "xPos 收银台", "客户/门店"];
 	let current_warehouse = null;
 	let dashboard_data = null;
 	let feature_markup = {};
@@ -307,11 +308,17 @@ frappe.pages["solua-home"].on_page_load = function (wrapper) {
 				.sort((a, b) => Number(usage[b]) - Number(usage[a]) || a.localeCompare(b))
 				.slice(0, Number(preferences.auto_limit) || 5)
 			: [];
-		const keys = manual.concat(auto);
+		const keys = [...new Set(manual.concat(LEGACY_PIN_FEATURES, auto))];
 		const order = Object.fromEntries(keys.map((key, index) => [key, index]));
 		keys.sort((a, b) => Number(usage[b] || 0) - Number(usage[a] || 0) || order[a] - order[b]);
-		const chosen=pref("pins",keys).filter(k=>Object.hasOwn(feature_markup,k));
-		const ordered=[...new Set([...pref("order",[]).filter(k=>chosen.includes(k)),...chosen])];
+		let savedPins = pref("pins", null);
+		if (pref("pins-version", 0) < 1) {
+			savedPins = [...new Set([...(Array.isArray(savedPins) ? savedPins : []), ...manual, ...LEGACY_PIN_FEATURES])];
+			store("pins", savedPins);
+			store("pins-version", 1);
+		}
+		const chosen = (Array.isArray(savedPins) ? savedPins : keys).filter(k => Object.hasOwn(feature_markup, k));
+		const ordered = [...new Set([...pref("order", []).filter(k => chosen.includes(k)), ...chosen])];
 		quick.html(ordered.map(k=>feature_markup[k]).join("")).children().attr("draggable","true");
 	}
 
@@ -356,6 +363,14 @@ frappe.pages["solua-home"].on_page_load = function (wrapper) {
 			new_action(__("新建销售订单"), "Sales Order", permissions.new_sales_order),
 			utility_action(__("按订单开交货单"), "delivery_from_order", permissions.new_delivery_note),
 			permissions.read_item ? remember_feature(`<button class="btn btn-default btn-sm" data-feature-key="查库存" data-focus-search="1">${__("查库存")}</button>`, "查库存") : ""
+		].filter(Boolean);
+		[
+			filtered_action("继续拣货", "Pick List", permissions.read_pick_list, {purpose: "Delivery", docstatus: 0}),
+			filtered_action("开交货单", "Pick List", permissions.read_pick_list, {docstatus: 1, purpose: "Delivery", status: "Open"}),
+			filtered_action("开销售发票", "Delivery Note", permissions.read_delivery_note, {docstatus: 1, is_return: 0, per_billed: ["<", 100]}),
+			report_action("销售毛利报表", "Gross Profit", permissions.read_sales_invoice),
+			report_action("库存树", "Template Stock Tree", permissions.read_bin, {warehouse: data.warehouse}),
+			report_action("销售订单预留明细", "Sales Order Reservations", permissions.read_sales_order, {warehouse: data.warehouse}),
 		].filter(Boolean);
 		setupHub(data,false);
 		root.find('[data-role="actions"]').html(desk_actions(permissions, stock_entry_types));
