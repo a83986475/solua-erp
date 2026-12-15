@@ -192,6 +192,7 @@ on_logout = [
 
 # ------------------- 类重写 -------------------
 extend_doctype_class = {
+    "Report": "solua_home.override.report.AcceleratedReport",
     "Sales Invoice": "solua_home.override.sales_invoice.CustomSalesInvoice",
     "Sales Order": "solua_home.override.sales_order.CustomSalesOrder",
     "Delivery Note": "solua_home.override.delivery_note.CustomDeliveryNote",

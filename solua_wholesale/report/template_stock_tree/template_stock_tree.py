@@ -149,7 +149,7 @@ def _summarize_stock_ledger(rows, from_date, to_date):
     closing_by_warehouse = {}
     rows = sorted(rows, key=lambda row: (
         getdate(row.get("posting_date")),
-        row.get("posting_time") or "",
+        (row.get("posting_time") is not None, row.get("posting_time")),
         row.get("name") or "",
     ))
     for row in rows:
@@ -241,8 +241,10 @@ def execute(filters=None):
             fields=["name", "item_code", "warehouse", "posting_date", "posting_time", "actual_qty",
                     "qty_after_transaction", "voucher_type"], limit_page_length=0,
         )
-        opening_quantities, inbound_quantities, outbound_quantities, closing_quantities, delivered_quantities = _summarize_stock_ledger(
-            ledger_rows, from_date, to_date
+        from solua_home.api.native_compute import ledger
+
+        opening_quantities, inbound_quantities, outbound_quantities, closing_quantities, delivered_quantities = ledger(
+            ledger_rows, from_date, to_date, _summarize_stock_ledger
         )
     else:
         delivered_quantities = {}

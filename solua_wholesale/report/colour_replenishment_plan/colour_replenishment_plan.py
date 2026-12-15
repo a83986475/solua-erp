@@ -165,15 +165,22 @@ def execute(filters=None):
         reserved[row.item_code] += flt(row.reserved_qty)
     incoming, due = _incoming(item_codes, warehouses, filters.company, today, deadline)
 
+    from solua_home.api.native_compute import replenishment
+
+    predictions = replenishment(item_codes, openings, by_item, net_shipped, on_hand, reserved, due,
+                                 start, end, horizon, MIN_STOCK_DAYS)
     rows = []
     for item in items:
         code = item.name
-        stocked, out = _stock_days(openings.get(code), by_item[code], start, end)
-        rate = max(0, net_shipped[code]) / stocked if stocked else None
         due_qty = due.get(code, 0)
-        suggested = None
-        if stocked >= MIN_STOCK_DAYS:
-            suggested = max(0, ceil(rate * horizon - on_hand[code] + reserved[code] - due_qty - 0.000001))
+        if code in predictions:
+            stocked, out, rate, suggested = predictions[code]
+        else:
+            stocked, out = _stock_days(openings.get(code), by_item[code], start, end)
+            rate = max(0, net_shipped[code]) / stocked if stocked else None
+            suggested = None
+            if stocked >= MIN_STOCK_DAYS:
+                suggested = max(0, ceil(rate * horizon - on_hand[code] + reserved[code] - due_qty - 0.000001))
         rows.append({
             "template": filters.template, "item_code": code, "colour": get_item_cor(code, item),
             "item_name": item.item_name, "stock_uom": item.stock_uom,

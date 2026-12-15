@@ -51,6 +51,7 @@ frappe._ = lambda text: text
 frappe.throw = fail
 frappe.PermissionError = PermissionError
 frappe.whitelist = lambda *args, **kwargs: (lambda function: function)
+frappe.concurrent_limit = frappe.whitelist
 frappe.scrub = lambda value: value.lower().replace(" ", "_")
 frappe.get_doc = get_doc
 frappe.has_permission = lambda doctype, ptype="read", doc=None: doctype not in frappe.__blocked
@@ -76,22 +77,29 @@ sys.modules["frappe.desk.utils"] = desk_utils
 xlsxutils = types.ModuleType("frappe.utils.xlsxutils")
 
 
-def build_xlsx_response(data, filename, styles=None):
+def make_xlsx(data, filename, **kwargs):
     xlsx_calls.append({"data": data, "filename": filename})
+    return b"workbook"
 
 
-xlsxutils.build_xlsx_response = build_xlsx_response
+xlsxutils.make_xlsx = make_xlsx
+native = types.ModuleType("solua_home.api.native_compute")
+native.workbook = lambda *args: None
+sys.modules[native.__name__] = native
 sys.modules["frappe.utils.xlsxutils"] = xlsxutils
 
 # --- stubs for the two printing helpers the export reuses -------------------
 wholesale = types.ModuleType("solua_home.printing.wholesale")
 
 
-def get_wholesale_print_data(doc):
+def get_wholesale_print_data(doc, **kwargs):
     return doc["print_data"]
 
 
 wholesale.get_wholesale_print_data = get_wholesale_print_data
+wholesale.get_item_spu = lambda code: "SPU1"
+wholesale._get_pick_list_additional_notes = lambda item: "note"
+wholesale.format_print_uom = lambda value, code=None: value
 wholesale.get_item_sales_display = lambda code, description="": {"barcode": f"BC-{code}", "description": f"desc {code}"}
 sys.modules["solua_home.printing.wholesale"] = wholesale
 
@@ -137,8 +145,8 @@ def index_of(header, label):
 
 # ---------------------------------------------------------------- 列定义
 assert module.EXPORT_DOCTYPES == ("Sales Order", "Sales Invoice", "Delivery Note", "Pick List")
-assert module.DOCTYPE_COLUMNS["Pick List"] == ("idx", "item_code", "item_name", "color_code", "color", "barcode",
-                                              "description", "qty", "picked_qty", "uom", "warehouse")
+assert module.DOCTYPE_COLUMNS["Pick List"] == ("idx", "item_code", "item_name", "spu", "color_code", "color", "barcode",
+                                              "description", "additional_notes", "qty", "picked_qty", "uom", "warehouse")
 assert "ordered_qty" in module.DOCTYPE_COLUMNS["Delivery Note"]
 assert "ordered_qty" not in module.DOCTYPE_COLUMNS["Sales Order"]
 for key in module.DOCTYPE_COLUMNS["Sales Order"]:
@@ -243,8 +251,8 @@ table = module.build_table(pick, None, 1, 1)
 assert [row[0] for row in table[:4]] == ["单据类型", "单号", "日期", "状态"], "Pick List has no customer row"
 assert table[4] == []
 header = table[5]
-assert header == ["序号", "货号", "商品名称", "色号", "颜色", "条码", "描述", "数量", "已拣数量", "单位", "仓库"], header
-assert table[6] == [1, "A-01", "A-01", "01", "Red", "BC-A-01", "desc A-01", 3, 2, "条", "W2"], table[6]
+assert header == ["序号", "货号", "商品名称", "SPU", "色号", "颜色", "条码", "描述", "补充说明", "数量", "已拣数量", "单位", "仓库"], header
+assert table[6] == [1, "A-01", "A-01", "SPU1", "01", "Red", "BC-A-01", "desc A-01", "note", 3, 2, "条", "W2"], table[6]
 assert table[7][index_of(header, "描述")] == "desc B-02", "row description falls back to the item master"
 assert table[-1][index_of(header, "数量")] == 4.5 and table[-1][index_of(header, "已拣数量")] == 3.5
 assert "金额" not in header

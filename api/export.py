@@ -629,6 +629,11 @@ def _xlsx_bytes(table, sheet_name, quantity_columns=None, wrap_columns=()):
             ([index for index, value in enumerate(row) if value in quantity_labels] for row in normalized if any(value in quantity_labels for value in row)),
             [],
         )
+    from solua_home.api.native_compute import workbook as native_workbook
+
+    content = native_workbook(normalized, sheet_name, quantity_columns, wrap_columns)
+    if content is not None:
+        return content
     workbook = make_xlsx(
         normalized,
         sheet_name,

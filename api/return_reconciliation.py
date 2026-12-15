@@ -1,5 +1,6 @@
 """Classify submitted customer returns without changing accounting or stock."""
 from collections import defaultdict
+from functools import lru_cache
 
 import frappe
 from frappe.utils import date_diff, flt, nowdate
@@ -10,16 +11,24 @@ from solua_home.api.unbilled import billing_module
 
 def classify_return_lines(return_rows, invoice_rows, credit_rows=None):
     """Classify return rows using exact SO/DN detail matches where possible."""
+    return _classify_indexed(return_rows, *_index_invoices(invoice_rows, credit_rows))
+
+
+def _index_invoices(invoice_rows, credit_rows):
     credit_rows = credit_rows or []
     credited = defaultdict(float)
     for row in credit_rows:
         key = (row.get("invoice"), row.get("so_detail"), row.get("item_code"))
         credited[key] += abs(flt(row.get("qty")))
 
-    invoice_by_name = defaultdict(list)
+    by_item = defaultdict(lambda: defaultdict(list))
     for row in invoice_rows:
         if not row.get("is_return") and flt(row.get("qty")) > 0:
-            invoice_by_name[row.get("invoice")].append(row)
+            by_item[row.get("item_code")][row.get("invoice")].append(row)
+    return by_item, dict(credited)
+
+
+def _classify_indexed(return_rows, by_item, credited):
 
     line_states = []
     invoice_names = []
@@ -28,10 +37,8 @@ def classify_return_lines(return_rows, invoice_rows, credit_rows=None):
         exact_totals = defaultdict(float)
         available_totals = defaultdict(float)
         same_order_item = []
-        for invoice_name, rows in invoice_by_name.items():
+        for invoice_name, rows in by_item.get(return_row.get("item_code"), {}).items():
             for row in rows:
-                if row.get("item_code") != return_row.get("item_code"):
-                    continue
                 if row.get("sales_order") == return_row.get("sales_order"):
                     same_order_item.append(row)
                 exact_detail = (
@@ -43,7 +50,7 @@ def classify_return_lines(return_rows, invoice_rows, credit_rows=None):
                 )
                 if not exact_detail:
                     continue
-                available = flt(row.get("qty")) - credited[(invoice_name, row.get("so_detail"), row.get("item_code"))]
+                available = flt(row.get("qty")) - credited.get((invoice_name, row.get("so_detail"), row.get("item_code")), 0.0)
                 exact_totals[invoice_name] += flt(row.get("qty"))
                 available_totals[invoice_name] += available
         total_billed = sum(exact_totals.values())
@@ -128,7 +135,11 @@ def _drafts_for_return(source_name):
     ]
 
 
-def _return_row(source):
+def _customer_index(company, customer):
+    return _index_invoices(_invoice_rows(company, customer), _credit_rows(company, customer))
+
+
+def _return_row(source, lookup=_customer_index):
     original = frappe.get_doc("Delivery Note", source.return_against) if source.return_against else None
     original_by_so_detail = {
         row.so_detail: row for row in (original.items if original else []) if row.so_detail
@@ -145,11 +156,7 @@ def _return_row(source):
         for row in source.items
         if flt(row.qty) < 0
     ]
-    classification = classify_return_lines(
-        return_rows,
-        _invoice_rows(source.company, source.customer),
-        _credit_rows(source.company, source.customer),
-    )
+    classification = _classify_indexed(return_rows, *lookup(source.company, source.customer))
     drafts = _drafts_for_return(source.name)
     submitted_credits = frappe.get_all(
         "Sales Invoice Item",
@@ -208,7 +215,8 @@ def get_rows(company, start, end, customer=None):
     filters = {"company": company, "docstatus": 1, "is_return": 1, "posting_date": ["between", [start, end]]}
     if customer:
         filters["customer"] = customer
-    return [_return_row(frappe.get_doc("Delivery Note", row.name))
+    lookup = lru_cache(maxsize=4)(_customer_index)  # Request-local, never shared between users.
+    return [_return_row(frappe.get_doc("Delivery Note", row.name), lookup)
             for row in _list("Delivery Note", filters, ["name"], order_by="posting_date asc, name asc")]
 
 

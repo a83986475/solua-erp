@@ -54,12 +54,19 @@ def _recalculate_invoice_rows(
         if cost_changed or is_price_only_credit:
             changed_parents.add(row.get("parent_invoice"))
 
+    if not changed_parents:
+        return rows
+    children_by_parent = {}
+    for child in rows:
+        if child.get("indent") == 1 and child.get("parent_invoice") in changed_parents:
+            children_by_parent.setdefault(child.get("parent_invoice"), []).append(child)
+
     for row in rows:
         parent = row.get("sales_invoice")
         if row.get("indent") != 0 or not parent or parent == "Total" or parent not in changed_parents:
             continue
 
-        children = [child for child in rows if child.get("indent") == 1 and child.get("parent_invoice") == parent]
+        children = children_by_parent.get(parent, ())
         selling_amount = sum(flt(child.get("selling_amount")) for child in children)
         buying_amount = sum(flt(child.get("buying_amount")) for child in children)
         gross_profit = selling_amount - buying_amount
@@ -207,6 +214,12 @@ def _fix_amount_only_returns(result, filters):
     if not parents:
         return result
 
+    if group_by != "Invoice":
+        reference_total = next(
+            (row for row in invoice_rows if row.get("sales_invoice") == "Total"), None
+        )
+        return _apply_grouped_total(result, reference_total)
+
     original_items = frappe.get_all(
         "Sales Invoice Item",
         filters={"parent": ["in", parents]},
@@ -261,12 +274,6 @@ def _fix_amount_only_returns(result, filters):
     adjustments_by_parent = {}
     for parent, adjustment in price_only_adjustments.items():
         adjustments_by_parent.setdefault(parent, []).append(adjustment)
-    if group_by != "Invoice":
-        reference_total = next(
-            (row for row in invoice_rows if row.get("sales_invoice") == "Total"), None
-        )
-        return _apply_grouped_total(result, reference_total)
-
     _append_price_adjustment_rows(rows, adjustments_by_parent)
     _recalculate_invoice_rows(
         rows,
@@ -291,22 +298,26 @@ def run(
     are_default_filters=True,
     js_filters=None,
 ):
-    result = _native_run(
-        report_name=report_name,
-        filters=filters,
-        user=user,
-        ignore_prepared_report=ignore_prepared_report,
-        custom_columns=custom_columns,
-        is_tree=is_tree,
-        parent_field=parent_field,
-        are_default_filters=are_default_filters,
-        js_filters=js_filters,
-    )
-    if report_name != "Gross Profit":
-        return result
+    from contextlib import nullcontext
+    from solua_home.override.report import profit_scope
 
-    parsed_filters = frappe.parse_json(filters) if isinstance(filters, str) else (filters or {})
-    return _fix_amount_only_returns(result, parsed_filters)
+    with profit_scope() if report_name == "Gross Profit" else nullcontext():
+        result = _native_run(
+            report_name=report_name,
+            filters=filters,
+            user=user,
+            ignore_prepared_report=ignore_prepared_report,
+            custom_columns=custom_columns,
+            is_tree=is_tree,
+            parent_field=parent_field,
+            are_default_filters=are_default_filters,
+            js_filters=js_filters,
+        )
+        if report_name != "Gross Profit":
+            return result
+
+        parsed_filters = frappe.parse_json(filters) if isinstance(filters, str) else (filters or {})
+        return _fix_amount_only_returns(result, parsed_filters)
 
 
 def _export_with_gross_profit_rows(native_export, query_report, report_name):
