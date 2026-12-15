@@ -17,7 +17,8 @@ with sync_playwright() as pw:
         args = parse_qs(url.query,keep_blank_values=True)
         if url.path=="/mobile":
             view = args["view"][0]
-            html = template.render(_=str,frappe={"session":{"user":"sample"}},mobile_admin=True,
+            html = template.render(_=str,frappe={"session":{"user":"sample"}},mobile_admin=view!="stock_employee",
+                mobile_stock_employee_allowed=view=="stock_employee",
                 mobile_draft_scope=args.get("scope",[""])[0], **{"mobile_"+view:True})
             return req.fulfill(content_type="text/html; charset=utf-8",body=html)
         if url.path.endswith(".js"):
@@ -29,9 +30,12 @@ with sync_playwright() as pw:
             data = [{"customer":"Demo"}]
         if url.path.endswith(".get_customer_addresses"):
             data = []
+        if url.path.endswith(".lookup_employee_stock"):
+            data = {"variants":[dict(item_code=f"SKU{i}",available_qty=q) for i,q in enumerate((-1,0,3))]}
         if url.path.endswith(".lookup"):
             queries.append(args)
-            data = {"state":"ok","variants":[dict(item_code=f"SH151138-2MS-Bronze-Antigo-{i}",item_group="窗帘",
+            data = {"state":"ok","variants":[dict(item_code=f"SH151138-2MS-Bronze-Antigo-{i}",item_group=args["item_group"][0] or "窗帘杆",
+                    image="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='230' height='95'/%3E",
                     color="Bronze-Antigo", rate=5200, uom="箱/Caixa", stock_uom="根", pack_size=10, available_qty=i%2)
                     for i in range(125)]}
         if url.path.endswith(".list_sales_orders"):
@@ -59,6 +63,7 @@ with sync_playwright() as pw:
     assert queries[-1]["barcode"]==[""] and queries[-1]["item_group"]==["窗帘"]
     assert page.locator(".mobile-card").count()==24
     assert page.inner_text("#mobile-result-meta")=="125 项"
+    assert "装箱数" in page.inner_text("#mobile-grid")
     layouts()
     page.click("#mobile-next")
     assert page.inner_text("#mobile-page-info")=="2 / 6"
@@ -66,6 +71,11 @@ with sync_playwright() as pw:
     assert page.inner_text("#mobile-result-meta")=="62 项"
     page.select_option("#mobile-item-group-filter","窗帘杆")
     assert page.is_hidden("#mobile-results") and len(queries)==1
+    page.click("#mobile-search button[type=submit]")
+    page.wait_for_selector(".mobile-card")
+    assert "装箱数" not in page.inner_text("#mobile-grid")
+    layouts()
+    assert page.eval_on_selector("#mobile-grid img","e=>e.naturalWidth===230 && Math.abs(e.height/e.width-95/230)<0.02")
     visit("stock")
     assert page.get_attribute('[data-mobile-product-view="four"]',"aria-pressed")=="true"
     visit("sales","demo&customer=Demo")
@@ -74,6 +84,7 @@ with sync_playwright() as pw:
     page.click("#mobile-search button[type=submit]")
     page.wait_for_selector(".mobile-card")
     layouts()
+    assert "装箱数" in page.inner_text("#mobile-grid")
     page.locator("[data-add-code]").nth(1).click()
     assert page.locator("[data-cart-code]").count() >= 1
     visit("sales")
@@ -90,5 +101,18 @@ with sync_playwright() as pw:
     assert page.input_value("#delivery-origin")!="Origin A"
     visit("delivery","a")
     assert page.input_value("#delivery-origin")=="Origin A"
+    visit("stock_employee")
+    page.fill("#employee-stock-query","SH")
+    page.click("#employee-stock-search button")
+    page.wait_for_selector("#employee-stock-results .mobile-card")
+    assert page.locator("#employee-stock-results .mobile-card").count()==3
+    page.check("#employee-stock-only")
+    assert page.locator("#employee-stock-results .mobile-card").count()==1
+    assert "SKU2" in page.inner_text("#employee-stock-results")
+    page.uncheck("#employee-stock-only")
+    assert page.locator("#employee-stock-results .mobile-card").count()==3
+    page.check("#employee-stock-only")
+    visit("stock_employee")
+    assert page.is_checked("#employee-stock-only")
     browser.close()
     print("PASS mobile UI: explicit query, 125 items, pages, stock filter, switch, draft separation")

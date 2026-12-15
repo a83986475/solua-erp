@@ -97,6 +97,24 @@
     #mobile-grid.mobile-compact .mobile-card-qty { font-size: 16px; text-align: center; appearance: textfield; }
     #mobile-grid.mobile-compact .mobile-card-qty::-webkit-inner-spin-button { appearance: none; }
     #mobile-grid .mobile-empty { grid-column: 1 / -1; }
+    {% if mobile_stock %}
+    #mobile-grid { gap: 6px; }
+    #mobile-grid .mobile-card { container-type: inline-size; }
+    #mobile-grid .mobile-card img { height: auto; aspect-ratio: auto; background: transparent; }
+    #mobile-grid .mobile-card-body { padding: 6px; }
+    #mobile-grid .mobile-card-line { margin-top: 3px; gap: 4px; font-size: 13px; }
+    #mobile-grid.mobile-compact .mobile-card-line { margin-top: 2px; }
+    #mobile-grid.mobile-compact .mobile-card-line > :last-child { display: inline; width: auto; }
+    #mobile-grid.mobile-compact .mobile-card-label { display: inline; margin-right: 4px; }
+    #mobile-grid.mobile-compact .mobile-item-code { max-width: 100%; }
+    #mobile-grid.mobile-detail-grid .mobile-card:has(img) { display: grid; grid-template-columns: 34% minmax(0, 1fr); align-items: center; }
+    .mobile-group-filter { white-space: nowrap; margin: 0 0 6px 10px; }
+    @container (max-width: 145px) {
+        #mobile-grid .mobile-card-line { display: block; }
+        #mobile-grid .mobile-card-line > :last-child { width: 100%; text-align: left; }
+        #mobile-grid .mobile-item-code { white-space: normal; }
+    }
+    {% endif %}
     @media (max-width: 540px) {
         #mobile-product-view-toggle { width: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
         #mobile-product-view-toggle button { padding: 4px 0; }
@@ -252,7 +270,8 @@
             <input id="employee-stock-query" class="form-control" type="search" autocomplete="off" inputmode="search" placeholder="Código ou código de barras" aria-label="Código ou código de barras">
             <button class="btn btn-primary" type="submit">Pesquisar</button>
         </form>
-        <button class="btn btn-default" type="button" id="employee-stock-open-camera" style="margin-top:8px">Ler código com a câmara</button>
+        <label class="mobile-stock-filter"><input id="employee-stock-only" type="checkbox">Mostrar apenas artigos com stock</label>
+        <button class="btn btn-default" type="button" id="employee-stock-open-camera" style="display:block;margin-top:8px">Ler código com a câmara</button>
         <div class="mobile-camera" id="employee-stock-camera">
             <video id="employee-stock-video" playsinline muted></video>
             <div class="mobile-camera-actions">
@@ -280,17 +299,34 @@
             if (!response.ok || payload.exc) throw new Error("Não foi possível consultar o stock.");
             return payload.message || {};
         }
+        const stockOnly = $("employee-stock-only");
+        const stockKey = "solua-employee-stock-only-v1";
+        let lastResult = null;
+        try { stockOnly.checked = localStorage.getItem(stockKey) === "1"; } catch {}
+        stockOnly.addEventListener("change", () => {
+            try { localStorage.setItem(stockKey, stockOnly.checked ? "1" : "0"); } catch {}
+            if (lastResult) render(lastResult.data, lastResult.query);
+        });
         function render(data, query) {
-            const rows = data.variants || [];
+            const all = data.variants || [];
+            const rows = stockOnly.checked ? all.filter(row => Number(row.available_qty) > 0) : all;
+            const empty = all.length ? "Nenhum artigo com stock disponível." : "Não foi encontrado nenhum artigo.";
+            setStatus(rows.length ? "Consulta concluída" : "Sem resultados");
             $("employee-stock-result-title").textContent = rows.length ? `Resultados para ${query}` : "Sem resultados";
-            $("employee-stock-results").innerHTML = rows.length ? rows.map((row) => `<article class="mobile-card"><div class="mobile-card-body">${row.image ? `<img src="${esc(row.image)}" alt="" loading="lazy">` : ""}<div class="mobile-card-title">${esc(row.item_name || row.item_code)}</div><div class="mobile-card-line"><span class="mobile-card-label">Código</span><span>${esc(row.item_code)}</span></div><div class="mobile-card-line"><span class="mobile-card-label">Stock disponível</span><strong>${num(row.available_qty)} ${esc(row.uom)}</strong></div></div></article>`).join("") : '<div class="mobile-empty">Não foi encontrado nenhum artigo.</div>';
+            $("employee-stock-results").innerHTML = rows.length ? rows.map((row) => `<article class="mobile-card"><div class="mobile-card-body">${row.image ? `<img src="${esc(row.image)}" alt="" loading="lazy">` : ""}<div class="mobile-card-title">${esc(row.item_name || row.item_code)}</div><div class="mobile-card-line"><span class="mobile-card-label">Código</span><span>${esc(row.item_code)}</span></div><div class="mobile-card-line"><span class="mobile-card-label">Stock disponível</span><strong>${num(row.available_qty)} ${esc(row.uom)}</strong></div></div></article>`).join("") : `<div class="mobile-empty">${empty}</div>`;
         }
         async function lookup(value, keepCamera = false) {
             const barcode = String(value || "").trim();
             if (!barcode || state.busy) return;
             state.busy = true; setStatus("A consultar…");
             if (!keepCamera) stopCamera();
-            try { const data = await call(barcode); render(data, barcode); setStatus(data.variants?.length ? "Consulta concluída" : "Sem resultados"); if (keepCamera) $("employee-stock-query").value = ""; }
+            lastResult = null;
+            try {
+                const data = await call(barcode);
+                lastResult = {data, query: barcode};
+                render(data, barcode);
+                if (keepCamera) $("employee-stock-query").value = "";
+            }
             catch (error) { setStatus(error.message || "Não foi possível consultar o stock.", true); }
             finally { window.setTimeout(() => { state.busy = false; }, 500); }
         }
@@ -1441,7 +1477,7 @@ function soluaDeliveryMapRoutes(addresses, origin = "", returnToOrigin = false) 
                     <div class="mobile-card-title">${esc(row.color || row.item_name || row.item_code)}</div>
                     <div class="mobile-card-line"><span class="mobile-card-label">货号</span><button class="mobile-item-code" type="button" data-image-code="${esc(row.item_code)}" data-image-url="${esc(row.image || "")}" ${row.image ? "" : "disabled"}>${esc(row.item_code)}</button></div>
                     <div class="mobile-card-line"><span class="mobile-card-label">可用库存</span><strong>${num(row.available_sales_qty ?? row.available_qty)} ${esc(row.uom || row.stock_uom || "")}</strong></div>
-                    ${row.pack_size ? `<div class="mobile-card-line"><span class="mobile-card-label">装箱数</span><span>1 ${esc(row.uom)} = ${num(row.pack_size)} ${esc(row.stock_uom)}</span></div>` : ""}
+                    ${row.pack_size && !(stockMode && row.item_group === "窗帘杆") ? `<div class="mobile-card-line"><span class="mobile-card-label">装箱数</span><span>1 ${esc(row.uom)} = ${num(row.pack_size)} ${esc(row.stock_uom)}</span></div>` : ""}
                     <div class="mobile-card-line"><span class="mobile-card-label">单价</span><strong>${money(row.rate)}</strong></div>
                     ${row.status ? `<div class="mobile-muted" style="margin-top:8px">${esc(row.status)}</div>` : ""}
                     ${orderMode ? `<div class="mobile-card-actions">
