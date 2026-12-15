@@ -41,6 +41,8 @@ frappe.pages["solua-home"].on_page_load = function (wrapper) {
 	let dashboard_data = null;
 	let feature_markup = {};
 	let totals_generation = 0;
+	const analysisTTL = 120000;
+	let totalsKey = "", totalsTime = 0, totalsPending = false;
 	let common_range = {period: "本月", from_date: "", to_date: ""};
 	const common_key = `solua-business-common-range:${frappe.session?.user}`;
 	try {
@@ -84,7 +86,7 @@ frappe.pages["solua-home"].on_page_load = function (wrapper) {
 		summaryStatus.empty();
 	}
 	async function loadSummary(force=false) {
-		if (!manager || (!force && (pendingSummary || Date.now()-summaryTime < 120000))) return;
+		if (!manager || (!force && (pendingSummary || Date.now()-summaryTime < analysisTTL))) return;
 		const token = ++sequence;
 		pendingSummary?.abort();
 		pendingSummary = new AbortController();
@@ -453,45 +455,66 @@ frappe.pages["solua-home"].on_page_load = function (wrapper) {
 	}
 
 	function load_totals(data) {
+		const key = JSON.stringify([frappe.session.user, manager, data.company, data.currency,
+			data.query_time?.slice(0,10), common_range.period, common_range.from_date, common_range.to_date]);
+		const reuse = key === totalsKey;
+		if (reuse && (totalsPending || Date.now()-totalsTime < analysisTTL)) return;
 		const generation = ++totals_generation;
+		totalsKey = key;
+		totalsTime = 0;
+		const requests = [];
+		// Build the new figures off-screen while the same period remains visible.
+		const live = root.find('[data-section="overview"]');
+		const target = reuse ? live.clone() : live;
+		totalsPending = !!range_valid();
 		const labels = {orders: "净订单金额", pending_delivery: "待交付订单金额", invoices: "开票净额", receivable: "净应收款", paid: "实际收款金额", unbilled: "已交货未开票金额"};
-		const section = root.find('[data-role="totals"]');
+		const section = target.find('[data-role="totals"]');
 		section.html(Object.entries(labels).map(([key, label]) => `<button type="button" class="solua-home-card" data-total="${key}"><div class="solua-home-card-label">${text(__(label))} ›</div><div class="solua-home-card-value" data-total-value="${key}">—</div>${key === "paid" ? `<div class="solua-home-card-extra" data-total-extra="paid">${__("未分配收款")}：—</div>` : ""}<div class="solua-home-card-state" data-total-period="${key}">${__("加载中…")}</div></button>`).join(""));
-		root.find('[data-role="payment-reconciliation"]').html("");
-		root.find('[data-role="reconciliation"]').html("");
+		target.find('[data-role="payment-reconciliation"]').html("");
+		target.find('[data-role="reconciliation"]').html("");
 		if (!range_valid()) {
-			root.find('[data-total]').prop("disabled", true);
-			root.find('[data-total-period]').text(__("请选择有效的开始和结束日期"));
+			target.find('[data-total]').prop("disabled", true);
+			target.find('[data-total-period]').text(__("请选择有效的开始和结束日期"));
 			return;
 		}
 		if (manager) {
 			const profit=$('<button type="button" disabled class="solua-home-card"><div class="solua-home-card-label">销售毛利 ›</div><div class="solua-home-card-value">—</div><div class="solua-home-card-state">加载中…</div></button>').appendTo(section);
 			const {period,from_date,to_date}=common_range;
-			frappe.call({method:"solua_home.www.overview.period_profit",args:{period,from_date,to_date}}).then(({message})=>{
+			requests.push(frappe.call({method:"solua_home.www.overview.period_profit",args:{period,from_date,to_date}}).then(({message})=>{
 				if(generation!==totals_generation)return;
 				profit.find(".solua-home-card-value").text(message[0]);
 				profit.find(".solua-home-card-state").text(message[1]);
 				if(message[2])profit.prop("disabled",false).on("click",()=>location.assign(message[2]));
-			}).catch(()=>profit.find(".solua-home-card-state").text("加载失败"));
+			}).catch(error=>{profit.find(".solua-home-card-state").text("加载失败"); throw error;}));
 		}
 		const results = {};
 		for (const metric of Object.keys(labels)) {
 			const {period,from_date,to_date}=common_range;
 			const settings={period,from_date,to_date};
-			if (metric === "orders") load_reconciliation(data, settings, generation);
-			frappe.call({method: "solua_home.api.business_totals.get_total", args: {metric, company: data.company, ...settings}}).then(response => {
+			if (metric === "orders") requests.push(load_reconciliation(data, settings, generation, target));
+			requests.push(frappe.call({method: "solua_home.api.business_totals.get_total", args: {metric, company: data.company, ...settings}}).then(response => {
 				if (generation !== totals_generation) return;
 				const result = response.message || {};
 				results[metric] = result;
-				root.find(`[data-total-value="${metric}"]`).text(["ok", "no_data"].includes(result.state) ? money(result.amount, data.currency) : "—");
-				if (metric === "paid") root.find('[data-total-extra="paid"]').text(`${__("未分配收款")}：${money(result.unallocated_amount || 0, data.currency)}`);
-				root.find(`[data-total-period="${metric}"]`).text(result.from_date ? `${settings.period} · ${result.from_date} ~ ${result.to_date}` : state_label(result.state));
-				render_payment_reconciliation(results, data.currency);
-			}).catch(() => { if (generation === totals_generation) root.find(`[data-total-period="${metric}"]`).text(__("加载失败")); });
+				target.find(`[data-total-value="${metric}"]`).text(["ok", "no_data"].includes(result.state) ? money(result.amount, data.currency) : "—");
+				if (metric === "paid") target.find('[data-total-extra="paid"]').text(`${__("未分配收款")}：${money(result.unallocated_amount || 0, data.currency)}`);
+				target.find(`[data-total-period="${metric}"]`).text(result.from_date ? `${settings.period} · ${result.from_date} ~ ${result.to_date}` : state_label(result.state));
+				render_payment_reconciliation(results, data.currency, target);
+			}).catch(error => { if (generation === totals_generation) target.find(`[data-total-period="${metric}"]`).text(__("加载失败")); throw error; }));
 		}
+		Promise.allSettled(requests).then(outcomes => {
+			if (generation !== totals_generation) return;
+			totalsPending = false;
+			if (outcomes.every(r => r.status === "fulfilled")) totalsTime = Date.now();
+			if (!reuse) return;
+			for (const role of ["totals","payment-reconciliation","reconciliation"]) {
+				const selector = `[data-role="${role}"]`;
+				live.find(selector).replaceWith(target.find(selector));
+			}
+		});
 	}
 
-	function render_payment_reconciliation(results, currency) {
+	function render_payment_reconciliation(results, currency, target) {
 		const invoice = results.invoices;
 		const receivable = results.receivable;
 		const paid = results.paid;
@@ -500,16 +523,16 @@ frappe.pages["solua-home"].on_page_load = function (wrapper) {
 		const unallocated = paid.unallocated_amount || 0;
 		const applied_cash = (paid.amount || 0) - unallocated;
 		const adjustment = settled - applied_cash;
-		root.find('[data-role="payment-reconciliation"]').html(`<div class="solua-home-payment-summary" data-payment-summary>
+		target.find('[data-role="payment-reconciliation"]').html(`<div class="solua-home-payment-summary" data-payment-summary>
 			<div class="solua-home-payment-summary-head"><strong>${__("收款对账")}</strong><span class="solua-home-payment-status">${__("平衡")}</span></div>
 			<div class="solua-home-payment-summary-line">${__("发票净结算")} ${text(money(settled, currency))} · ${__("实际收款")} ${text(money(paid.amount || 0, currency))} · ${__("未分配")} ${text(money(unallocated, currency))}</div>
 			<details class="solua-home-payment-details"><summary>${__("查看对账明细")}</summary><div class="text-muted solua-home-period-note">${__("实际收款 - 未分配收款 + 其他结算调整 = 发票净结算")}</div><div class="solua-home-payment-detail-row"><span>${__("实际收款 - 未分配收款")}</span><span>${text(money(applied_cash, currency))}</span></div><div class="solua-home-payment-detail-row"><span>${__("其他结算调整")}</span><span>${text(money(adjustment, currency))}</span></div></details>
 		</div>`);
 	}
 
-	function load_reconciliation(data, settings, generation) {
-		const target = root.find('[data-role="reconciliation"]');
-		frappe.call({method: "solua_home.api.business_totals.get_reconciliation", args: {company: data.company, ...settings}}).then(response => {
+	function load_reconciliation(data, settings, generation, container) {
+		const target = container.find('[data-role="reconciliation"]');
+		return frappe.call({method: "solua_home.api.business_totals.get_reconciliation", args: {company: data.company, ...settings}}).then(response => {
 			if (generation !== totals_generation) return;
 			const result = response.message || {};
 			if (result.state !== "ok") return target.html(`<div class="text-muted">${text(state_label(result.state) || __("差额明细加载失败"))}</div>`);
@@ -518,7 +541,7 @@ frappe.pages["solua-home"].on_page_load = function (wrapper) {
 				return `<details class="solua-home-billing-customer"><summary>${text(__(group.label))} · ${text(money(group.amount, result.currency))} · ${__("{0} 项", [group.items.length])}</summary>${rows}</details>`;
 			}).join("");
 			target.html(`<details class="solua-home-billing-customer" data-reconciliation><summary>${__("订单与开票差额")} · ${text(money(result.amount, result.currency))} · ${__("点击展开明细")}</summary><div class="text-muted solua-home-period-note">${text(result.from_date)} ~ ${text(result.to_date)} · ${__("使用订单卡片期间统一核对。待交付按剩余数量折算，排除已关闭订单；退货、价格调整和贷项不代表可重复开票的商品。")}</div>${groups}</details>`);
-		}).catch(() => { if (generation === totals_generation) target.html(`<div class="text-muted">${__("差额明细加载失败，请刷新重试")}</div>`); });
+		}).catch(error => { if (generation === totals_generation) target.html(`<div class="text-muted">${__("差额明细加载失败，请刷新重试")}</div>`); throw error; });
 	}
 
 	// 收银员的入口：只用 POS（收银台 / 交班 / 查看自己开的 POS 销售单）
@@ -699,6 +722,9 @@ frappe.pages["solua-home"].on_page_load = function (wrapper) {
 		if (this.classList) this.classList.toggle("solua-home-issue-open");
 	});
 	root.on("click", "[data-action=refresh]", () => {
+		totalsTime = 0;
+		totalsPending = false;
+		++totals_generation;
 		if (manager && tab === "analysis") loadSummary(true);
 		else summaryTime = 0;
 		load();
