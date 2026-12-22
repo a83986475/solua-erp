@@ -85,6 +85,8 @@
     #mobile-product-panel .mobile-step-head { flex-wrap: wrap; }
     #mobile-product-view-toggle { max-width: 100%; flex-wrap: wrap; }
     #mobile-product-view-toggle button { min-height: 40px; }
+    #employee-stock-view-toggle { max-width: 100%; flex-wrap: wrap; }
+    #employee-stock-view-toggle button { min-height: 36px; }
     #mobile-grid.mobile-compact { gap: 5px; grid-template-columns: repeat(var(--mobile-columns), minmax(0, 1fr)); }
     #mobile-grid.mobile-compact .mobile-card { display: flex; flex-direction: column; min-width: 0; border-radius: 7px; }
     #mobile-grid.mobile-compact img { height: auto; aspect-ratio: 1; object-fit: contain; }
@@ -96,6 +98,13 @@
     #mobile-grid.mobile-compact .mobile-card-actions > * { width: 100%; min-height: 44px; padding: 3px; box-sizing: border-box; }
     #mobile-grid.mobile-compact .mobile-card-qty { font-size: 16px; text-align: center; appearance: textfield; }
     #mobile-grid.mobile-compact .mobile-card-qty::-webkit-inner-spin-button { appearance: none; }
+    #employee-stock-results.mobile-compact { gap: 5px; grid-template-columns: repeat(var(--mobile-columns), minmax(0, 1fr)); }
+    #employee-stock-results.mobile-compact .mobile-card { display: flex; flex-direction: column; min-width: 0; border-radius: 7px; }
+    #employee-stock-results.mobile-compact img { height: auto; aspect-ratio: 1; object-fit: contain; background: transparent; }
+    #employee-stock-results.mobile-compact .mobile-card-body { flex: 1; padding: 5px; font-size: 13px; overflow-wrap: anywhere; }
+    #employee-stock-results.mobile-compact .mobile-card-line { display: block; font-size: 12px; line-height: 1.35; margin-top: 2px; }
+    #employee-stock-results.mobile-compact .mobile-card-label { display: inline; margin-right: 4px; font-size: 11px; }
+    #employee-stock-results.mobile-compact .mobile-card-line > :last-child { display: inline; width: auto; text-align: left; white-space: normal; }
     #mobile-grid .mobile-empty { grid-column: 1 / -1; }
     {% if mobile_stock %}
     #mobile-grid { gap: 6px; }
@@ -118,6 +127,8 @@
     @media (max-width: 540px) {
         #mobile-product-view-toggle { width: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
         #mobile-product-view-toggle button { padding: 4px 0; }
+        #employee-stock-view-toggle { width: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+        #employee-stock-view-toggle button { padding: 4px 0; }
         #mobile-product-panel .mobile-group-filter { display: flex; white-space: nowrap; margin: 8px 0; }
         #mobile-results:has(.mobile-compact) { padding: 8px 4px; }
     }
@@ -281,15 +292,15 @@
         </div>
     </div>
     <div class="mobile-panel">
-        <div class="mobile-result-head"><h2 id="employee-stock-result-title">Resultado</h2><span class="mobile-muted" id="employee-stock-status">Pronto</span></div>
-        <div class="mobile-grid mobile-detail-grid" id="employee-stock-results"><div class="mobile-empty">Pesquise um artigo para ver o stock disponível.</div></div>
+        <div class="mobile-result-head"><h2 id="employee-stock-result-title">Resultado</h2><span class="mobile-view-toggle" id="employee-stock-view-toggle"><button type="button" data-employee-stock-view="order">2 colunas</button><button type="button" data-employee-stock-view="three">3 colunas</button><button type="button" data-employee-stock-view="four">4 colunas</button></span><span class="mobile-muted" id="employee-stock-status">Pronto</span></div>
+        <div class="mobile-grid mobile-order-grid" id="employee-stock-results"><div class="mobile-empty">Pesquise um artigo para ver o stock disponível.</div></div>
     </div>
     <script>
     (() => {
         const $ = (id) => document.getElementById(id);
         const esc = (value) => String(value ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;"}[c]));
         const num = (value) => Number(value || 0).toLocaleString(undefined, {maximumFractionDigits: 2});
-        const state = {scanning: false, stream: null, reader: null, controls: null, busy: false};
+        const state = {scanning: false, stream: null, reader: null, controls: null, busy: false, view: "order"};
         const setStatus = (message, error = false) => { $("employee-stock-status").textContent = message; const box = $("employee-stock-feedback"); box.textContent = message; box.className = `mobile-feedback${error ? " error" : ""}`; box.hidden = !error; };
         const stopCamera = () => { state.scanning = false; state.controls?.stop?.(); state.controls = null; state.reader?.reset?.(); state.reader = null; state.stream?.getTracks?.().forEach((track) => track.stop()); state.stream = null; $("employee-stock-video").srcObject = null; $("employee-stock-camera").style.display = "none"; };
         async function call(barcode) {
@@ -301,8 +312,23 @@
         }
         const stockOnly = $("employee-stock-only");
         const stockKey = "solua-employee-stock-only-v1";
+        const viewKey = "solua-employee-stock-view-v1";
         let lastResult = null;
         try { stockOnly.checked = localStorage.getItem(stockKey) === "1"; } catch {}
+        try { if (["order", "three", "four"].includes(localStorage.getItem(viewKey))) state.view = localStorage.getItem(viewKey); } catch {}
+        function applyEmployeeStockView(view) {
+            state.view = ["order", "three", "four"].includes(view) ? view : "order";
+            const grid = $("employee-stock-results");
+            grid.classList.toggle("mobile-order-grid", state.view === "order");
+            grid.classList.toggle("mobile-compact", state.view !== "order");
+            grid.style.setProperty("--mobile-columns", state.view === "four" ? 4 : 3);
+            document.querySelectorAll("[data-employee-stock-view]").forEach((button) => {
+                const active = button.dataset.employeeStockView === state.view;
+                button.classList.toggle("active", active);
+                button.setAttribute("aria-pressed", String(active));
+            });
+            try { localStorage.setItem(viewKey, state.view); } catch {}
+        }
         stockOnly.addEventListener("change", () => {
             try { localStorage.setItem(stockKey, stockOnly.checked ? "1" : "0"); } catch {}
             if (lastResult) render(lastResult.data, lastResult.query);
@@ -313,7 +339,8 @@
             const empty = all.length ? "Nenhum artigo com stock disponível." : "Não foi encontrado nenhum artigo.";
             setStatus(rows.length ? "Consulta concluída" : "Sem resultados");
             $("employee-stock-result-title").textContent = rows.length ? `Resultados para ${query}` : "Sem resultados";
-            $("employee-stock-results").innerHTML = rows.length ? rows.map((row) => `<article class="mobile-card"><div class="mobile-card-body">${row.image ? `<img src="${esc(row.image)}" alt="" loading="lazy">` : ""}<div class="mobile-card-title">${esc(row.item_name || row.item_code)}</div><div class="mobile-card-line"><span class="mobile-card-label">Código</span><span>${esc(row.item_code)}</span></div><div class="mobile-card-line"><span class="mobile-card-label">Stock disponível</span><strong>${num(row.available_qty)} ${esc(row.uom)}</strong></div></div></article>`).join("") : `<div class="mobile-empty">${empty}</div>`;
+            $("employee-stock-results").innerHTML = rows.length ? rows.map((row) => `<article class="mobile-card">${row.image ? `<img src="${esc(row.image)}" alt="" loading="lazy">` : ""}<div class="mobile-card-body"><div class="mobile-card-title">${esc(row.item_name || row.item_code)}</div><div class="mobile-card-line"><span class="mobile-card-label">Código</span><span>${esc(row.item_code)}</span></div><div class="mobile-card-line"><span class="mobile-card-label">Stock disponível</span><strong>${num(row.available_qty)} ${esc(row.uom)}</strong></div></div></article>`).join("") : `<div class="mobile-empty">${empty}</div>`;
+            applyEmployeeStockView(state.view);
         }
         async function lookup(value, keepCamera = false) {
             const barcode = String(value || "").trim();
@@ -344,6 +371,7 @@
             } catch (_) { stopCamera(); setStatus("Não foi possível abrir a câmara. Verifique a permissão ou introduza o código manualmente.", true); }
         }
         $("employee-stock-search").addEventListener("submit", (event) => { event.preventDefault(); lookup($("employee-stock-query").value); });
+        document.querySelectorAll("[data-employee-stock-view]").forEach((button) => button.addEventListener("click", () => applyEmployeeStockView(button.dataset.employeeStockView)));
         $("employee-stock-open-camera").addEventListener("click", openCamera); $("employee-stock-stop-camera").addEventListener("click", stopCamera);
         $("employee-stock-logout")?.addEventListener("submit", async (event) => { event.preventDefault(); try { await fetch(event.currentTarget.action, {method: "POST", credentials: "same-origin", headers: {"X-Frappe-CSRF-Token": "{{ csrf_token }}"}}); } finally { window.location.href = "/stock"; } });
     })();
