@@ -618,6 +618,7 @@
     <div class="mobile-panel" id="mobile-product-panel">
         <div class="mobile-step-head"><span id="mobile-product-step">{% if mobile_order or mobile_sales %}3. 添加商品{% else %}库存查询{% endif %}</span>{% if mobile_order or mobile_sales or mobile_stock %}<span class="mobile-view-toggle" id="mobile-product-view-toggle"><button type="button" data-mobile-product-view="detail">{% if mobile_order or mobile_sales %}单列详情{% else %}单列{% endif %}</button><button type="button" data-mobile-product-view="order">{% if mobile_order or mobile_sales %}双列下单{% else %}双列{% endif %}</button><button type="button" data-mobile-product-view="three">三列</button><button type="button" data-mobile-product-view="four">四列</button></span>{% else %}<span class="mobile-muted">可扫码、精确搜索变体货号或输入名称</span>{% endif %}</div>
         {% if mobile_order or mobile_sales or mobile_stock %}<label class="mobile-stock-filter"><input id="mobile-stock-only" type="checkbox">只显示有库存的商品</label>{% endif %}
+        {% if mobile_stock %}<label class="mobile-stock-filter"><input id="mobile-show-price" type="checkbox">显示价格</label>{% endif %}
         {% if mobile_stock %}<label class="mobile-group-filter">商品分组<select id="mobile-item-group-filter" class="form-control" aria-label="商品分组"><option value="">全部商品</option><option value="窗帘">窗帘</option><option value="窗帘杆">窗帘杆</option><option value="地板革">地革</option></select></label>{% endif %}
         <form class="mobile-search" id="mobile-search">
             <div class="mobile-query-wrap">
@@ -1397,9 +1398,10 @@ function soluaDeliveryMapRoutes(addresses, origin = "", returnToOrigin = false) 
     let lookupRequest = 0, resultPage = 1;
     const productViewStorageKey = orderMode ? "solua-mobile-product-view" : "solua-mobile-stock-product-view";
     const stockFilterStorageKey = orderMode ? "solua-mobile-sales-stock-only-v1" : "solua-mobile-stock-only-v1";
+    const priceVisibilityStorageKey = "solua-mobile-stock-show-price-v1";
     const groupFilterStorageKey = "solua-mobile-stock-item-group-v1";
     const salesDraftStorageKey = "solua-mobile-sales-draft-v2:{{ mobile_draft_scope | default('') }}";
-    const state = { company: "", warehouse: "", currency: "MZN", scanning: false, stream: null, cameraReader: null, cameraControls: null, cameraBusy: false, selected: "", suggestionTimer: 0, suggestionRequest: 0, customerTimer: 0, customerRequest: 0, customer: "", address: "", cart: [], orderName: "", submitted: false, orderBusy: false, draftSaveTimer: 0, productView: localStorage.getItem(productViewStorageKey) || (orderMode ? "order" : "detail"), stockOnly: (orderMode || stockMode) && localStorage.getItem(stockFilterStorageKey) === "1", productGroup: stockMode ? localStorage.getItem(groupFilterStorageKey) || "" : "", lastLookupData: null };
+    const state = { company: "", warehouse: "", currency: "MZN", scanning: false, stream: null, cameraReader: null, cameraControls: null, cameraBusy: false, selected: "", suggestionTimer: 0, suggestionRequest: 0, customerTimer: 0, customerRequest: 0, customer: "", address: "", cart: [], orderName: "", submitted: false, orderBusy: false, draftSaveTimer: 0, productView: localStorage.getItem(productViewStorageKey) || (orderMode ? "order" : "detail"), stockOnly: (orderMode || stockMode) && localStorage.getItem(stockFilterStorageKey) === "1", showPrice: !stockMode || localStorage.getItem(priceVisibilityStorageKey) !== "0", productGroup: stockMode ? localStorage.getItem(groupFilterStorageKey) || "" : "", lastLookupData: null };
     const $ = (id) => document.getElementById(id);
     const t = {
         loading: "{{ _('加载中…') }}", ready: "{{ _('请输入条码、货号或名称') }}", searching: "{{ _('查询中…') }}",
@@ -1506,7 +1508,7 @@ function soluaDeliveryMapRoutes(addresses, origin = "", returnToOrigin = false) 
                     <div class="mobile-card-line"><span class="mobile-card-label">货号</span><button class="mobile-item-code" type="button" data-image-code="${esc(row.item_code)}" data-image-url="${esc(row.image || "")}" ${row.image ? "" : "disabled"}>${esc(row.item_code)}</button></div>
                     <div class="mobile-card-line"><span class="mobile-card-label">可用库存</span><strong>${num(row.available_sales_qty ?? row.available_qty)} ${esc(row.uom || row.stock_uom || "")}</strong></div>
                     ${row.pack_size && !(stockMode && row.item_group === "窗帘杆") ? `<div class="mobile-card-line"><span class="mobile-card-label">装箱数</span><span>1 ${esc(row.uom)} = ${num(row.pack_size)} ${esc(row.stock_uom)}</span></div>` : ""}
-                    <div class="mobile-card-line"><span class="mobile-card-label">单价</span><strong>${money(row.rate)}</strong></div>
+                    ${(!stockMode || state.showPrice) ? `<div class="mobile-card-line"><span class="mobile-card-label">单价</span><strong>${money(row.rate)}</strong></div>` : ""}
                     ${row.status ? `<div class="mobile-muted" style="margin-top:8px">${esc(row.status)}</div>` : ""}
                     ${orderMode ? `<div class="mobile-card-actions">
                         <input class="form-control mobile-card-qty" type="number" min="1" step="1" value="1" data-qty-code="${esc(row.item_code)}" aria-label="数量">
@@ -1958,6 +1960,14 @@ function soluaDeliveryMapRoutes(addresses, origin = "", returnToOrigin = false) 
                 const visibleCount = render(state.lastLookupData);
                 setStatus(visibleCount ? t.ready : t.noStockData);
             }
+        });
+    }
+    if ($("mobile-show-price")) {
+        $("mobile-show-price").checked = state.showPrice;
+        $("mobile-show-price").addEventListener("change", () => {
+            state.showPrice = $("mobile-show-price").checked;
+            localStorage.setItem(priceVisibilityStorageKey, state.showPrice ? "1" : "0");
+            if (state.lastLookupData) render(state.lastLookupData);
         });
     }
     if ($("mobile-item-group-filter")) {
