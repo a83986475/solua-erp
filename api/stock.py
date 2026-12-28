@@ -279,6 +279,16 @@ def copy_sales_order_pick_notes(doc, method=None):
         doc.custom_sales_order = order_names[0]
 
 
+def _reset_delivery_note_print_options(doc):
+    """路单打印勾选用路单自己的字段默认值，不继承订单的同名字段。"""
+    if not doc:
+        return doc
+    for df in frappe.get_meta("Delivery Note").fields:
+        if df.fieldname.startswith("custom_print_"):
+            doc.set(df.fieldname, cint(df.default))
+    return doc
+
+
 @frappe.whitelist()
 def make_delivery_note(source_name, target_doc=None, kwargs=None):
     """Reuse an existing draft before opening the native mapped Delivery Note."""
@@ -288,7 +298,9 @@ def make_delivery_note(source_name, target_doc=None, kwargs=None):
             return existing
     from erpnext.selling.doctype.sales_order.mapper import make_delivery_note as native_make_delivery_note
 
-    return native_make_delivery_note(source_name, target_doc, kwargs=kwargs)
+    return _reset_delivery_note_print_options(
+        native_make_delivery_note(source_name, target_doc, kwargs=kwargs)
+    )
 
 
 @frappe.whitelist()
