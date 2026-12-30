@@ -21,6 +21,8 @@ doc_events = {
     },
     "Sales Order": {
         "validate": "solua_home.api.sales.validate_sales_order",
+        # Update Items 新增行毛利补算安全网（只补 valuation_rate=0 的行）
+        "on_update": "solua_home.api.sales_order_gross_profit.on_sales_order_update",
     },
     "Quotation": {
         "validate": "solua_home.api.sales.validate_quotation",
@@ -69,6 +71,9 @@ extend_doctype_class = {
 }
 
 override_whitelisted_methods = {
+    # Update Items 新增行不算毛利：包装原生接口，保存后补算新行
+    # valuation_rate / stock_uom_rate / gross_profit
+    "erpnext.controllers.accounts_controller.update_child_qty_rate": "solua_home.api.sales_order_gross_profit.update_child_qty_rate",
     "erpnext.selling.page.point_of_sale.point_of_sale.get_items": "solua_home.api.pos.get_items",
     # 强制 Page 文档不缓存进 localStorage（否则 pos_custom.js 等 page_js 更新不生效）
     "frappe.desk.desk_page.getpage": "solua_home.override.desk_page.getpage",
